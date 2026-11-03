@@ -6,14 +6,18 @@ Clipboard history for macOS, the way Windows does it with **Win+V**. Free and op
 
 ![Clipboard history](docs/screenshots/panel.png)
 
+Bottom position (a strip of cards):
+
+![Bottom strip](docs/screenshots/strip.png)
+
 ## Features
 
-- Global hotkey (default **⇧⌘V**, configurable) opens the history as a **narrow column at the edge of the screen** (right by default; left or bottom in Settings); the same key closes it.
+- Global hotkey (default **⇧⌘V**, configurable) opens the history as a **narrow column at the edge of the screen** (right by default; left, or a **strip of cards along the bottom**, in Settings); the same key closes it.
 - Remembers **text, links, images (screenshots) and files**, with a **large thumbnail** for every image.
 - **⌘1 … ⌘9** pastes the Nth item instantly: ⌘1 is the last thing you copied. Hold **⌘** and the numbers light up in large badges.
 - Search as you type, **↑ / ↓** and **Enter** to paste, **click** to paste, right-click menu.
 - **Pin** items (⌘P) so they are never removed; **⌘⌫** deletes an item.
-- **Works with [Better Screenshot](https://github.com/chop0r/better-screenshot)**: click the **pencil** on an image, press **⌘E** or right-click → *Edit in Better Screenshot* to open it in the editor — annotate, blur, crop, copy again.
+- **Works with [Better Screenshot](https://github.com/chop0r/better-screenshot)**: click the **pencil** on an image or right-click → *Edit in Better Screenshot* to open it in the editor — annotate, blur, crop, copy again.
 - Pleasant **copy sound** with a choice of 10 sounds (or off) in Settings.
 - Ignores passwords: skips items that password managers mark as secret (1Password, Bitwarden, KeePassXC, …). **Pause recording** from the menu bar at any time.
 - **Universal Clipboard** (iPhone → Mac) is picked up too, see the note below.
@@ -74,16 +78,20 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 
 ![История буфера обмена](docs/screenshots/panel.png)
 
+Положение «снизу» (лента карточек):
+
+![Лента снизу](docs/screenshots/strip.png)
+
 История буфера обмена для macOS, как **Win+V** в Windows. Бесплатно и с открытым кодом — бесплатная альтернатива платным менеджерам буфера.
 
 ## Возможности
 
-- Глобальная горячая клавиша (по умолчанию **⇧⌘V**, меняется) открывает историю **узким столбцом у края экрана** (по умолчанию справа; слева или снизу — в настройках); то же сочетание её закрывает.
+- Глобальная горячая клавиша (по умолчанию **⇧⌘V**, меняется) открывает историю **узким столбцом у края экрана** (по умолчанию справа; слева или **лентой карточек снизу** — в настройках); то же сочетание её закрывает.
 - Запоминает **текст, ссылки, изображения (скриншоты) и файлы**; у каждого изображения **крупная миниатюра**.
 - **⌘1 … ⌘9** мгновенно вставляет N-й элемент: ⌘1 — последнее скопированное. Если зажать **⌘**, номера загораются крупными плашками.
 - Поиск прямо при вводе, **↑ / ↓** и **Enter** — вставить, **клик** — вставить, меню по правой кнопке.
 - **Закрепление** элементов (⌘P): они никогда не удаляются; **⌘⌫** удаляет элемент.
-- **Работает с [Better Screenshot](https://github.com/chop0r/better-screenshot)**: **карандаш** на изображении, **⌘E** или правая кнопка → «Править в Better Screenshot» открывает его из истории в редакторе — рисовать, замазывать, обрезать, снова копировать.
+- **Работает с [Better Screenshot](https://github.com/chop0r/better-screenshot)**: **карандаш** на изображении или правая кнопка → «Править в Better Screenshot» открывает его из истории в редакторе — рисовать, замазывать, обрезать, снова копировать.
 - Приятный **звук копирования**: 10 звуков на выбор (или выключить) в настройках.
 - Не запоминает пароли: пропускает данные, которые менеджеры паролей помечают секретными (1Password, Bitwarden, KeePassXC и др.). **Приостановить запись** можно в меню в любой момент.
 - **Универсальный буфер** (iPhone → Mac) тоже подхватывается, см. примечание ниже.

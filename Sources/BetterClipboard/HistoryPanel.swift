@@ -71,7 +71,7 @@ final class ClipRow: NSTableCellView {
         badge.layer?.cornerRadius = 8
         title.font = .systemFont(ofSize: 13)
         title.maximumNumberOfLines = 2
-        title.lineBreakMode = .byTruncatingTail
+        title.lineBreakMode = .byWordWrapping
         title.cell?.truncatesLastVisibleLine = true
         sub.font = .systemFont(ofSize: 11)
         sub.lineBreakMode = .byTruncatingTail
@@ -200,7 +200,7 @@ final class ClipRow: NSTableCellView {
         title.maximumNumberOfLines = big ? 1 : 2
     }
 
-    private static func thumbnail(_ item: ClipItem) -> NSImage? {
+    static func thumbnail(_ item: ClipItem) -> NSImage? {
         let key = item.id.uuidString as NSString
         if let c = thumbs.object(forKey: key) { return c }
         guard let url = ClipStore.shared.imageURL(item), let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
@@ -214,13 +214,19 @@ final class ClipRow: NSTableCellView {
     }
 }
 
-final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSMenuDelegate {
+final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSMenuDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var onPick: ((ClipItem) -> Void)?
     var onEdit: ((ClipItem) -> Void)?
     private(set) var rows: [ClipItem] = []
 
     private let panel: KeyPanel
     private let table = NSTableView()
+    private let collection = NSCollectionView()
+    private let listScroll = NSScrollView()
+    private let stripScroll = HorizontalScrollView()
+    private let collectionMenu = NSMenu()
+    private var stripMode = false
+    private var searchWidth: NSLayoutConstraint!
     private let search = NSSearchField()
     private let tabs = NSSegmentedControl(labels: ["", ""], trackingMode: .selectOne, target: nil, action: nil)
     private let empty = NSTextField(labelWithString: "")
@@ -286,11 +292,33 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         menu.delegate = self
         table.menu = menu
 
-        let scroll = NSScrollView()
+        let scroll = listScroll
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+
+        let layout = NSCollectionViewFlowLayout()
+        layout.scrollDirection = .horizontal
+        layout.itemSize = NSSize(width: 200, height: 170)
+        layout.minimumInteritemSpacing = 8
+        layout.minimumLineSpacing = 8
+        layout.sectionInset = NSEdgeInsets(top: 2, left: 12, bottom: 2, right: 12)
+        collection.collectionViewLayout = layout
+        collection.isSelectable = true
+        collection.allowsMultipleSelection = false
+        collection.backgroundColors = [.clear]
+        collection.dataSource = self
+        collection.delegate = self
+        collection.register(ClipCard.self, forItemWithIdentifier: ClipCard.id)
+        collectionMenu.delegate = self
+        collection.menu = collectionMenu
+        stripScroll.documentView = collection
+        stripScroll.drawsBackground = false
+        stripScroll.hasHorizontalScroller = true
+        stripScroll.hasVerticalScroller = false
+        stripScroll.autohidesScrollers = true
+        stripScroll.isHidden = true
 
         empty.font = .systemFont(ofSize: 14)
         empty.textColor = .secondaryLabelColor
@@ -301,14 +329,19 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
         let top = NSStackView(views: [tabs, search])
         top.spacing = 8
-        for v in [top, scroll, empty, hint] {
+        for v in [top, scroll, stripScroll, empty, hint] {
             v.translatesAutoresizingMaskIntoConstraints = false
             effect.addSubview(v)
         }
+        searchWidth = search.widthAnchor.constraint(equalToConstant: 158)
         NSLayoutConstraint.activate([
+            searchWidth,
+            stripScroll.topAnchor.constraint(equalTo: scroll.topAnchor),
+            stripScroll.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            stripScroll.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            stripScroll.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
             top.topAnchor.constraint(equalTo: effect.topAnchor, constant: 12),
             top.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 12),
-            top.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -12),
             tabs.widthAnchor.constraint(equalToConstant: 150),
             scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 8),
             scroll.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
@@ -339,6 +372,10 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         search.stringValue = ""
         hint.stringValue = tr("panel.hint")
         ClipRow.relative.locale = Locale(identifier: Settings.shared.language)
+        stripMode = Settings.shared.panelPosition == "bottom"
+        listScroll.isHidden = stripMode
+        stripScroll.isHidden = !stripMode
+        searchWidth.constant = stripMode ? 300 : 158
         reload()
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
@@ -348,7 +385,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         panel.makeFirstResponder(search)
     }
 
-    /// A narrow column along the right or left edge (default right), or a block at the bottom edge.
+    /// A narrow column along the right or left edge (default right), or a strip of cards along the bottom edge.
     private func dockedFrame(on vf: NSRect) -> NSRect {
         let margin: CGFloat = 10
         var h = vf.height - margin * 2
@@ -357,7 +394,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         case "left":
             return NSRect(x: vf.minX + margin, y: vf.minY + margin, width: 340, height: h)
         case "bottom":
-            return NSRect(x: vf.midX - 220, y: vf.minY + margin, width: 440, height: min(h, 520))
+            return NSRect(x: vf.minX + margin, y: vf.minY + margin, width: vf.width - margin * 2, height: 264)
         default:
             return NSRect(x: vf.maxX - 340 - margin, y: vf.minY + margin, width: 340, height: h)
         }
@@ -384,6 +421,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         table.enumerateAvailableRowViews { rowView, _ in
             (rowView.view(atColumn: 0) as? ClipRow)?.setHeld(h)
         }
+        collection.visibleItems().forEach { ($0 as? ClipCard)?.setHeld(h) }
     }
 
     // MARK: data
@@ -400,16 +438,49 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private func reload(selecting id: UUID? = nil) {
         let q = search.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
         let pinnedOnly = tabs.selectedSegment == 1
-        let keep = id ?? (table.selectedRow >= 0 && table.selectedRow < rows.count ? rows[table.selectedRow].id : nil)
+        let cur = selectedIndex
+        let keep = id ?? (cur >= 0 && cur < rows.count ? rows[cur].id : nil)
         rows = store.items.filter { (!pinnedOnly || $0.pinned) && (q.isEmpty || matches($0, q)) }
-        table.reloadData()
+        if stripMode { collection.reloadData() } else { table.reloadData() }
         empty.stringValue = rows.isEmpty ? tr(store.items.isEmpty ? "panel.empty" : "panel.nomatch") : ""
         if !rows.isEmpty {
             let idx = keep.flatMap { k in rows.firstIndex { $0.id == k } } ?? 0
-            table.selectRowIndexes([idx], byExtendingSelection: false)
-            table.scrollRowToVisible(idx)
+            select(idx)
         }
     }
+
+    private var selectedIndex: Int {
+        stripMode ? (collection.selectionIndexPaths.first?.item ?? -1) : table.selectedRow
+    }
+
+    private func select(_ i: Int) {
+        if stripMode {
+            let ip = IndexPath(item: i, section: 0)
+            collection.selectionIndexPaths = [ip]
+            collection.scrollToItems(at: [ip], scrollPosition: .nearestHorizontalEdge)
+        } else {
+            table.selectRowIndexes([i], byExtendingSelection: false)
+            table.scrollRowToVisible(i)
+        }
+    }
+
+    // MARK: strip (bottom position)
+
+    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { rows.count }
+
+    func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
+        let card = collectionView.makeItem(withIdentifier: ClipCard.id, for: indexPath) as! ClipCard
+        let item = rows[indexPath.item]
+        card.configure(item, number: indexPath.item < 9 ? indexPath.item + 1 : nil, held: commandHeld)
+        card.onEdit = { [weak self] in self?.edit(item) }
+        return card
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
+        if let i = indexPaths.first?.item, i < rows.count { pick(rows[i]) }
+    }
+
+    // MARK: table
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
@@ -428,7 +499,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     // MARK: actions
 
     private var selected: ClipItem? {
-        let r = table.selectedRow
+        let r = selectedIndex
         return r >= 0 && r < rows.count ? rows[r] : nil
     }
 
@@ -451,12 +522,10 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     private func move(_ delta: Int) {
         guard !rows.isEmpty else { return }
-        let r = max(0, min(rows.count - 1, table.selectedRow + delta))
-        table.selectRowIndexes([r], byExtendingSelection: false)
-        table.scrollRowToVisible(r)
+        select(max(0, min(rows.count - 1, selectedIndex + delta)))
     }
 
-    /// ⌘-shortcuts inside the panel: ⌘1…⌘9 paste the Nth row, ⌘P pin, ⌘E edit image, ⌘⌫ delete.
+    /// ⌘-shortcuts inside the panel: ⌘1…⌘9 paste the Nth row, ⌘P pin, ⌘⌫ delete.
     private func command(_ key: String) -> Bool {
         if let n = Int(key), (1...9).contains(n) {
             if n <= rows.count { pick(rows[n - 1]) }
@@ -469,18 +538,12 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
                 reload(selecting: it.id)
             }
             return true
-        case "e":
-            if let it = selected, it.kind == .image { edit(it) } else { NSSound.beep() }
-            return true
         case "\u{7f}":
             if let it = selected {
-                let r = table.selectedRow
+                let r = selectedIndex
                 store.remove(it.id)
                 reload()
-                if !rows.isEmpty {
-                    let i = min(r, rows.count - 1)
-                    table.selectRowIndexes([i], byExtendingSelection: false)
-                }
+                if !rows.isEmpty { select(min(r, rows.count - 1)) }
             }
             return true
         default:
@@ -496,6 +559,12 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         switch sel {
         case #selector(NSResponder.moveDown(_:)): move(1)
         case #selector(NSResponder.moveUp(_:)): move(-1)
+        case #selector(NSResponder.moveRight(_:)):
+            guard stripMode, search.stringValue.isEmpty else { return false }
+            move(1)
+        case #selector(NSResponder.moveLeft(_:)):
+            guard stripMode, search.stringValue.isEmpty else { return false }
+            move(-1)
         case #selector(NSResponder.insertNewline(_:)):
             if let it = selected { pick(it) }
         case #selector(NSResponder.cancelOperation(_:)): panel.hide()
@@ -508,7 +577,14 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let r = table.clickedRow
+        var r = -1
+        if menu === collectionMenu {
+            if let e = NSApp.currentEvent {
+                r = collection.indexPathForItem(at: collection.convert(e.locationInWindow, from: nil))?.item ?? -1
+            }
+        } else {
+            r = table.clickedRow
+        }
         guard r >= 0 && r < rows.count else { return }
         let it = rows[r]
         func add(_ title: String, _ action: Selector) {

@@ -38,7 +38,7 @@ final class Settings {
     /// Where the history panel docks: "right" (default), "left" or "bottom".
     static let positionChoices = ["right", "left", "bottom"]
     var panelPosition: String {
-        get { d.string(forKey: "panelPosition") ?? "right" }
+        get { ProcessInfo.processInfo.environment["BC_POSITION"] ?? d.string(forKey: "panelPosition") ?? "right" }
         set { d.set(newValue, forKey: "panelPosition") }
     }
 
