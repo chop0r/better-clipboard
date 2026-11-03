@@ -55,14 +55,20 @@ final class ClipRow: NSTableCellView {
     private let title = NSTextField(wrappingLabelWithString: "")
     private let sub = NSTextField(labelWithString: "")
     private let pin = NSImageView()
+    private let editButton = NSButton()
+    var onEdit: (() -> Void)?
+    private var number: Int?
+    private var held = false
+    private var emphasized = false
     private var iconW: NSLayoutConstraint!
     private var iconH: NSLayoutConstraint!
 
     init() {
         super.init(frame: .zero)
         identifier = ClipRow.id
-        badge.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
         badge.alignment = .center
+        badge.wantsLayer = true
+        badge.layer?.cornerRadius = 8
         title.font = .systemFont(ofSize: 13)
         title.maximumNumberOfLines = 2
         title.lineBreakMode = .byTruncatingTail
@@ -75,24 +81,34 @@ final class ClipRow: NSTableCellView {
         icon.layer?.masksToBounds = true
         pin.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: nil)
         pin.imageScaling = .scaleProportionallyDown
-        for v in [badge, icon, title, sub, pin] {
+        editButton.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
+        editButton.isBordered = false
+        editButton.imageScaling = .scaleProportionallyDown
+        editButton.target = self
+        editButton.action = #selector(editTapped)
+        for v in [badge, icon, title, sub, pin, editButton] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         iconW = icon.widthAnchor.constraint(equalToConstant: 28)
         iconH = icon.heightAnchor.constraint(equalToConstant: 28)
         NSLayoutConstraint.activate([
-            badge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            badge.widthAnchor.constraint(equalToConstant: 30),
+            badge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            badge.widthAnchor.constraint(equalToConstant: 44),
+            badge.heightAnchor.constraint(equalToConstant: 28),
             badge.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 6),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconW, iconH,
             pin.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            pin.centerYAnchor.constraint(equalTo: centerYAnchor),
+            pin.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             pin.widthAnchor.constraint(equalToConstant: 12),
+            editButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            editButton.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 8),
+            editButton.widthAnchor.constraint(equalToConstant: 26),
+            editButton.heightAnchor.constraint(equalToConstant: 26),
             title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
-            title.trailingAnchor.constraint(equalTo: pin.leadingAnchor, constant: -8),
+            title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -44),
             title.bottomAnchor.constraint(equalTo: centerYAnchor, constant: 3),
             sub.leadingAnchor.constraint(equalTo: title.leadingAnchor),
             sub.trailingAnchor.constraint(equalTo: title.trailingAnchor),
@@ -105,17 +121,52 @@ final class ClipRow: NSTableCellView {
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet {
             let on = backgroundStyle == .emphasized
+            emphasized = on
             title.textColor = on ? .alternateSelectedControlTextColor : .labelColor
             sub.textColor = on ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.8) : .secondaryLabelColor
-            badge.textColor = on ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.85) : .tertiaryLabelColor
             pin.contentTintColor = on ? .alternateSelectedControlTextColor : .secondaryLabelColor
+            editButton.contentTintColor = on ? .alternateSelectedControlTextColor : .controlAccentColor
+            refreshBadge()
+        }
+    }
+
+    @objc private func editTapped() { onEdit?() }
+
+    /// While ⌘ is held the number lights up as "⌘N" in a large accent pill; otherwise it is a dim "N".
+    func setHeld(_ h: Bool) {
+        held = h
+        refreshBadge()
+    }
+
+    private func refreshBadge() {
+        guard let n = number else {
+            badge.stringValue = ""
+            badge.layer?.backgroundColor = nil
+            return
+        }
+        let light = NSColor.alternateSelectedControlTextColor
+        if held {
+            badge.stringValue = "⌘\(n)"
+            badge.font = .monospacedSystemFont(ofSize: 17, weight: .bold)
+            badge.textColor = emphasized ? light : .controlAccentColor
+            badge.layer?.backgroundColor = (emphasized ? NSColor.white.withAlphaComponent(0.28)
+                                                       : NSColor.controlAccentColor.withAlphaComponent(0.16)).cgColor
+        } else {
+            badge.stringValue = "\(n)"
+            badge.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+            badge.textColor = emphasized ? light.withAlphaComponent(0.75) : .tertiaryLabelColor
+            badge.layer?.backgroundColor = nil
         }
     }
 
     static func height(for item: ClipItem) -> CGFloat { item.kind == .image ? 76 : 54 }
 
-    func configure(_ item: ClipItem, number: Int?) {
-        badge.stringValue = number.map { "⌘\($0)" } ?? ""
+    func configure(_ item: ClipItem, number: Int?, held: Bool) {
+        self.number = number
+        self.held = held
+        editButton.isHidden = item.kind != .image
+        editButton.toolTip = tr("ctx.edit")
+        refreshBadge()
         pin.isHidden = !item.pinned
         var detail: [String] = []
         icon.contentTintColor = nil
@@ -175,6 +226,8 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let empty = NSTextField(labelWithString: "")
     private let hint = NSTextField(wrappingLabelWithString: "")
     private let store = ClipStore.shared
+    private var commandHeld = false
+    private var flagsMonitor: Any?
 
     var isVisible: Bool { panel.isVisible }
     var panelContentView: NSView? { panel.contentView }
@@ -199,6 +252,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.onCommand = { [weak self] in self?.command($0) ?? false }
+        panel.onHide = { [weak self] in self?.stopFlagsMonitor() }
 
         let effect = NSVisualEffectView()
         effect.material = .popover
@@ -243,7 +297,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         hint.font = .systemFont(ofSize: 10)
         hint.textColor = .secondaryLabelColor
         hint.alignment = .center
-        hint.maximumNumberOfLines = 2
+        hint.maximumNumberOfLines = 3
 
         let top = NSStackView(views: [tabs, search])
         top.spacing = 8
@@ -255,7 +309,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
             top.topAnchor.constraint(equalTo: effect.topAnchor, constant: 12),
             top.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 12),
             top.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -12),
-            tabs.widthAnchor.constraint(equalToConstant: 170),
+            tabs.widthAnchor.constraint(equalToConstant: 150),
             scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 8),
             scroll.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
@@ -288,11 +342,48 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         reload()
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
-        let vf = screen.visibleFrame
-        let size = panel.frame.size
-        panel.setFrameOrigin(NSPoint(x: vf.midX - size.width / 2, y: vf.midY - size.height / 2 + vf.height * 0.04))
+        panel.setFrame(dockedFrame(on: screen.visibleFrame), display: true)
+        startFlagsMonitor()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(search)
+    }
+
+    /// A narrow column along the right or left edge (default right), or a block at the bottom edge.
+    private func dockedFrame(on vf: NSRect) -> NSRect {
+        let margin: CGFloat = 10
+        var h = vf.height - margin * 2
+        if let demo = ProcessInfo.processInfo.environment["BC_DEMO_H"], let v = Double(demo) { h = CGFloat(v) }
+        switch Settings.shared.panelPosition {
+        case "left":
+            return NSRect(x: vf.minX + margin, y: vf.minY + margin, width: 340, height: h)
+        case "bottom":
+            return NSRect(x: vf.midX - 220, y: vf.minY + margin, width: 440, height: min(h, 520))
+        default:
+            return NSRect(x: vf.maxX - 340 - margin, y: vf.minY + margin, width: 340, height: h)
+        }
+    }
+
+    // MARK: ⌘ held
+
+    private func startFlagsMonitor() {
+        stopFlagsMonitor()
+        setHeld(NSEvent.modifierFlags.contains(.command) || ProcessInfo.processInfo.environment["BC_DEMO_CMD"] != nil)
+        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] e in
+            self?.setHeld(e.modifierFlags.contains(.command))
+            return e
+        }
+    }
+
+    private func stopFlagsMonitor() {
+        if let m = flagsMonitor { NSEvent.removeMonitor(m) }
+        flagsMonitor = nil
+    }
+
+    private func setHeld(_ h: Bool) {
+        commandHeld = h
+        table.enumerateAvailableRowViews { rowView, _ in
+            (rowView.view(atColumn: 0) as? ClipRow)?.setHeld(h)
+        }
     }
 
     // MARK: data
@@ -328,7 +419,9 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let v = (tableView.makeView(withIdentifier: ClipRow.id, owner: nil) as? ClipRow) ?? ClipRow()
-        v.configure(rows[row], number: row < 9 ? row + 1 : nil)
+        let item = rows[row]
+        v.configure(item, number: row < 9 ? row + 1 : nil, held: commandHeld)
+        v.onEdit = { [weak self] in self?.edit(item) }
         return v
     }
 
@@ -347,6 +440,11 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     @objc private func rowClicked() {
         let r = table.clickedRow
         if r >= 0 && r < rows.count { pick(rows[r]) }
+    }
+
+    private func edit(_ item: ClipItem) {
+        panel.hide()
+        onEdit?(item)
     }
 
     @objc private func tabChanged() { reload() }
@@ -372,10 +470,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
             }
             return true
         case "e":
-            if let it = selected, it.kind == .image {
-                panel.hide()
-                onEdit?(it)
-            }
+            if let it = selected, it.kind == .image { edit(it) } else { NSSound.beep() }
             return true
         case "\u{7f}":
             if let it = selected {
@@ -439,8 +534,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     @objc private func ctxEdit(_ m: NSMenuItem) {
         guard m.tag < rows.count else { return }
-        panel.hide()
-        onEdit?(rows[m.tag])
+        edit(rows[m.tag])
     }
 
     @objc private func ctxDelete(_ m: NSMenuItem) {
@@ -454,6 +548,10 @@ extension HistoryController {
     /// Renders the panel into a PNG (the translucent background is replaced by a solid one). Used for README screenshots.
     func renderSnapshot(to path: String) {
         guard let view = panelContentView else { return }
+        search.stringValue = ""
+        reload()
+        search.currentEditor()?.selectedRange = NSRange(location: 0, length: 0)
+        panel.makeFirstResponder(nil)
         view.layoutSubtreeIfNeeded()
         let holder = NSView(frame: view.bounds)
         holder.wantsLayer = true

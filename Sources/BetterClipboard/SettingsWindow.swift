@@ -48,9 +48,10 @@ final class SettingsController: NSWindowController {
     private var languages = NSPopUpButton()
     private var sounds = NSPopUpButton()
     private var clean = NSPopUpButton()
+    private var position = NSPopUpButton()
 
     init() {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 330),
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 370),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         super.init(window: w)
@@ -82,6 +83,12 @@ final class SettingsController: NSWindowController {
         clean.target = self
         clean.action = #selector(cleanChanged)
 
+        position = NSPopUpButton()
+        position.addItems(withTitles: Settings.positionChoices.map { tr("pos.\($0)") })
+        position.selectItem(at: Settings.positionChoices.firstIndex(of: Settings.shared.panelPosition) ?? 0)
+        position.target = self
+        position.action = #selector(positionChanged)
+
         let auto = NSButton(checkboxWithTitle: tr("set.auto"), target: self, action: #selector(autoChanged(_:)))
         auto.state = Settings.shared.autoPaste ? .on : .off
         sounds = NSPopUpButton()
@@ -95,6 +102,7 @@ final class SettingsController: NSWindowController {
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: tr("set.hotkey")), HotKeyRecorder()],
             [NSTextField(labelWithString: tr("set.limit")), limit],
+            [NSTextField(labelWithString: tr("set.pos")), position],
             [NSTextField(labelWithString: tr("set.clean")), clean],
             [NSTextField(labelWithString: tr("set.lang")), languages],
             [NSGridCell.emptyContentView, auto],
@@ -117,6 +125,10 @@ final class SettingsController: NSWindowController {
     @objc private func limitChanged() {
         Settings.shared.maxItems = limits[limit.indexOfSelectedItem]
         ClipStore.shared.trim()
+    }
+
+    @objc private func positionChanged() {
+        Settings.shared.panelPosition = Settings.positionChoices[position.indexOfSelectedItem]
     }
 
     @objc private func cleanChanged() {

@@ -35,6 +35,13 @@ final class Settings {
         set { d.set(newValue, forKey: "autoCleanHours") }
     }
 
+    /// Where the history panel docks: "right" (default), "left" or "bottom".
+    static let positionChoices = ["right", "left", "bottom"]
+    var panelPosition: String {
+        get { d.string(forKey: "panelPosition") ?? "right" }
+        set { d.set(newValue, forKey: "panelPosition") }
+    }
+
     /// After choosing an item, press ⌘V in the app that was in front (needs Accessibility access).
     var autoPaste: Bool {
         get { d.object(forKey: "autoPaste") == nil ? true : d.bool(forKey: "autoPaste") }

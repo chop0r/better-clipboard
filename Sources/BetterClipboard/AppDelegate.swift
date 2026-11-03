@@ -142,13 +142,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             a.messageText = tr("alert.bs.title")
             a.informativeText = tr("alert.bs.text")
             a.addButton(withTitle: tr("alert.bs.open"))
+            a.addButton(withTitle: tr("alert.bs.preview"))
             a.addButton(withTitle: tr("alert.cancel"))
-            if a.runModal() == .alertFirstButtonReturn, let u = URL(string: Links.screenshot + "/releases") { NSWorkspace.shared.open(u) }
+            switch a.runModal() {
+            case .alertFirstButtonReturn:
+                if let u = URL(string: Links.screenshot + "/releases/latest") { NSWorkspace.shared.open(u) }
+            case .alertSecondButtonReturn:
+                NSWorkspace.shared.open(url)
+            default:
+                break
+            }
             return
         }
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.activates = true
-        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: cfg)
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: cfg) { _, error in
+            guard let error = error else { return }
+            DispatchQueue.main.async {
+                NSApp.activate(ignoringOtherApps: true)
+                let a = NSAlert()
+                a.messageText = tr("alert.edit.fail")
+                a.informativeText = error.localizedDescription
+                a.runModal()
+            }
+        }
     }
 
     // MARK: demo (used to produce README screenshots)

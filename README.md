@@ -8,12 +8,12 @@ Clipboard history for macOS, the way Windows does it with **Win+V**. Free and op
 
 ## Features
 
-- Global hotkey (default **⇧⌘V**, configurable) opens the history; the same key closes it.
+- Global hotkey (default **⇧⌘V**, configurable) opens the history as a **narrow column at the edge of the screen** (right by default; left or bottom in Settings); the same key closes it.
 - Remembers **text, links, images (screenshots) and files**, with a **large thumbnail** for every image.
-- **⌘1 … ⌘9** pastes the Nth item instantly: ⌘1 is the last thing you copied.
+- **⌘1 … ⌘9** pastes the Nth item instantly: ⌘1 is the last thing you copied. Hold **⌘** and the numbers light up in large badges.
 - Search as you type, **↑ / ↓** and **Enter** to paste, **click** to paste, right-click menu.
 - **Pin** items (⌘P) so they are never removed; **⌘⌫** deletes an item.
-- **Works with [Better Screenshot](https://github.com/chop0r/better-screenshot)**: press **⌘E** (or right-click → *Edit in Better Screenshot*) on any image from the history to open it in the editor — annotate, blur, crop, copy again.
+- **Works with [Better Screenshot](https://github.com/chop0r/better-screenshot)**: click the **pencil** on an image, press **⌘E** or right-click → *Edit in Better Screenshot* to open it in the editor — annotate, blur, crop, copy again.
 - Pleasant **copy sound** with a choice of 10 sounds (or off) in Settings.
 - Ignores passwords: skips items that password managers mark as secret (1Password, Bitwarden, KeePassXC, …). **Pause recording** from the menu bar at any time.
 - **Universal Clipboard** (iPhone → Mac) is picked up too, see the note below.
@@ -33,6 +33,7 @@ The app lives in the menu bar (clipboard icon) and has no Dock icon.
 
 ## Notes
 
+- Better Screenshot is a separate free app. If it is not installed, the pencil offers its download page or opens the image in your default app.
 - Only **plain text** is kept for text items (formatting is not preserved).
 - **Universal Clipboard:** what you copy on an iPhone / iPad (same Apple ID, Handoff on) appears on the Mac's clipboard, and Better Clipboard records it like any other copy. The history itself is **not** synced between devices; it only contains what passed through this Mac's clipboard. Large images from the iPhone may take a few seconds to arrive.
 
@@ -77,12 +78,12 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 
 ## Возможности
 
-- Глобальная горячая клавиша (по умолчанию **⇧⌘V**, меняется) открывает историю; то же сочетание её закрывает.
+- Глобальная горячая клавиша (по умолчанию **⇧⌘V**, меняется) открывает историю **узким столбцом у края экрана** (по умолчанию справа; слева или снизу — в настройках); то же сочетание её закрывает.
 - Запоминает **текст, ссылки, изображения (скриншоты) и файлы**; у каждого изображения **крупная миниатюра**.
-- **⌘1 … ⌘9** мгновенно вставляет N-й элемент: ⌘1 — последнее скопированное.
+- **⌘1 … ⌘9** мгновенно вставляет N-й элемент: ⌘1 — последнее скопированное. Если зажать **⌘**, номера загораются крупными плашками.
 - Поиск прямо при вводе, **↑ / ↓** и **Enter** — вставить, **клик** — вставить, меню по правой кнопке.
 - **Закрепление** элементов (⌘P): они никогда не удаляются; **⌘⌫** удаляет элемент.
-- **Работает с [Better Screenshot](https://github.com/chop0r/better-screenshot)**: **⌘E** (или правая кнопка → «Править в Better Screenshot») на любом изображении из истории открывает его в редакторе — рисовать, замазывать, обрезать, снова копировать.
+- **Работает с [Better Screenshot](https://github.com/chop0r/better-screenshot)**: **карандаш** на изображении, **⌘E** или правая кнопка → «Править в Better Screenshot» открывает его из истории в редакторе — рисовать, замазывать, обрезать, снова копировать.
 - Приятный **звук копирования**: 10 звуков на выбор (или выключить) в настройках.
 - Не запоминает пароли: пропускает данные, которые менеджеры паролей помечают секретными (1Password, Bitwarden, KeePassXC и др.). **Приостановить запись** можно в меню в любой момент.
 - **Универсальный буфер** (iPhone → Mac) тоже подхватывается, см. примечание ниже.
@@ -102,6 +103,7 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 
 ## Примечания
 
+- Better Screenshot — отдельное бесплатное приложение. Если его нет, карандаш предложит страницу загрузки или откроет изображение в программе по умолчанию.
 - Для текста сохраняется только **простой текст** (форматирование не сохраняется).
 - **Универсальный буфер:** то, что вы скопировали на iPhone / iPad (тот же Apple ID, включён Handoff), появляется в буфере Mac, и Better Clipboard записывает это как обычное копирование. Сама история между устройствами **не синхронизируется**: в ней только то, что прошло через буфер этого Mac. Большие изображения с iPhone могут идти несколько секунд.
 
