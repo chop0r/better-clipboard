@@ -17,7 +17,7 @@ Clipboard history for macOS, the way Windows does it with **Win+V**. Free and op
 - Pleasant **copy sound** with a choice of 10 sounds (or off) in Settings.
 - Ignores passwords: skips items that password managers mark as secret (1Password, Bitwarden, KeePassXC, …). **Pause recording** from the menu bar at any time.
 - **Universal Clipboard** (iPhone → Mac) is picked up too, see the note below.
-- History size 50–1000 items, stored only on your Mac (`~/Library/Application Support/Better Clipboard`).
+- **Auto-clean**: remove items older than 24 hours / 7 days / 30 days (or never) in Settings; pinned items are always kept. History size 50–1000 items, stored only on your Mac (`~/Library/Application Support/Better Clipboard`).
 - **Launch at login** (on by default after the first run), 8 languages: English (default), Русский, Українська, Deutsch, Français, Español, 简体中文, 日本語 (translations made with AI; corrections welcome).
 
 ## Install
@@ -86,7 +86,7 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 - Приятный **звук копирования**: 10 звуков на выбор (или выключить) в настройках.
 - Не запоминает пароли: пропускает данные, которые менеджеры паролей помечают секретными (1Password, Bitwarden, KeePassXC и др.). **Приостановить запись** можно в меню в любой момент.
 - **Универсальный буфер** (iPhone → Mac) тоже подхватывается, см. примечание ниже.
-- Размер истории 50–1000 элементов; хранится только на вашем Mac (`~/Library/Application Support/Better Clipboard`).
+- **Автоочистка**: удалять элементы старше 24 часов / 7 дней / 30 дней (или никогда) — в настройках; закреплённые остаются всегда. Размер истории 50–1000 элементов; хранится только на вашем Mac (`~/Library/Application Support/Better Clipboard`).
 - **Запуск при входе** (по умолчанию включён после первого запуска), 8 языков: English (по умолчанию), Русский, Українська, Deutsch, Français, Español, 简体中文, 日本語 (переводы сделаны нейросетью, правки приветствуются).
 
 ## Установка

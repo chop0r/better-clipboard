@@ -28,6 +28,13 @@ final class Settings {
         set { d.set(newValue, forKey: "maxItems") }
     }
 
+    /// Unpinned items older than this many hours are removed automatically; 0 keeps everything.
+    static let cleanChoices = [0, 24, 24 * 7, 24 * 30]
+    var autoCleanHours: Int {
+        get { d.integer(forKey: "autoCleanHours") }
+        set { d.set(newValue, forKey: "autoCleanHours") }
+    }
+
     /// After choosing an item, press ⌘V in the app that was in front (needs Accessibility access).
     var autoPaste: Bool {
         get { d.object(forKey: "autoPaste") == nil ? true : d.bool(forKey: "autoPaste") }

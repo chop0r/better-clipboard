@@ -129,6 +129,18 @@ final class ClipStore {
         changed()
     }
 
+    /// Removes unpinned items older than the auto-clean period.
+    func purgeOld() {
+        let hours = Settings.shared.autoCleanHours
+        guard hours > 0 else { return }
+        let cutoff = Date().addingTimeInterval(-Double(hours) * 3600)
+        let old = items.filter { !$0.pinned && $0.date < cutoff }
+        guard !old.isEmpty else { return }
+        old.forEach(deleteFiles)
+        items.removeAll { !$0.pinned && $0.date < cutoff }
+        changed()
+    }
+
     func trim() {
         var kept = 0
         var dropped: [ClipItem] = []

@@ -277,6 +277,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     func hide() { panel.hide() }
 
     func show() {
+        store.purgeOld()
         tabs.setLabel(tr("panel.all"), forSegment: 0)
         tabs.setLabel(tr("panel.pinned"), forSegment: 1)
         tabs.selectedSegment = 0

@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.onPick = { [weak self] in self?.pick($0) }
         history.onEdit = { [weak self] in self?.edit($0) }
         ClipboardMonitor.shared.start()
+        ClipStore.shared.purgeOld()
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in ClipStore.shared.purgeOld() }
         NotificationCenter.default.addObserver(forName: Settings.changed, object: nil, queue: .main) { [weak self] _ in
             self?.setupMainMenu()
             self?.rebuildStatusMenu()

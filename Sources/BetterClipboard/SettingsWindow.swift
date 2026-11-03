@@ -47,9 +47,10 @@ final class SettingsController: NSWindowController {
     private var limit = NSPopUpButton()
     private var languages = NSPopUpButton()
     private var sounds = NSPopUpButton()
+    private var clean = NSPopUpButton()
 
     init() {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 290),
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 330),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         super.init(window: w)
@@ -75,6 +76,12 @@ final class SettingsController: NSWindowController {
         languages.target = self
         languages.action = #selector(languageChanged)
 
+        clean = NSPopUpButton()
+        clean.addItems(withTitles: Settings.cleanChoices.map { tr("clean.\($0 == 0 ? "off" : String($0))") })
+        clean.selectItem(at: Settings.cleanChoices.firstIndex(of: Settings.shared.autoCleanHours) ?? 0)
+        clean.target = self
+        clean.action = #selector(cleanChanged)
+
         let auto = NSButton(checkboxWithTitle: tr("set.auto"), target: self, action: #selector(autoChanged(_:)))
         auto.state = Settings.shared.autoPaste ? .on : .off
         sounds = NSPopUpButton()
@@ -88,6 +95,7 @@ final class SettingsController: NSWindowController {
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: tr("set.hotkey")), HotKeyRecorder()],
             [NSTextField(labelWithString: tr("set.limit")), limit],
+            [NSTextField(labelWithString: tr("set.clean")), clean],
             [NSTextField(labelWithString: tr("set.lang")), languages],
             [NSGridCell.emptyContentView, auto],
             [NSTextField(labelWithString: tr("set.sound")), sounds],
@@ -109,6 +117,11 @@ final class SettingsController: NSWindowController {
     @objc private func limitChanged() {
         Settings.shared.maxItems = limits[limit.indexOfSelectedItem]
         ClipStore.shared.trim()
+    }
+
+    @objc private func cleanChanged() {
+        Settings.shared.autoCleanHours = Settings.cleanChoices[clean.indexOfSelectedItem]
+        ClipStore.shared.purgeOld()
     }
 
     @objc private func autoChanged(_ sender: NSButton) {
