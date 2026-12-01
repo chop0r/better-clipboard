@@ -376,10 +376,11 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         listScroll.isHidden = stripMode
         stripScroll.isHidden = !stripMode
         searchWidth.constant = stripMode ? 300 : 158
-        reload()
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
         panel.setFrame(dockedFrame(on: screen.visibleFrame), display: true)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        reload(preservingSelection: false)
         startFlagsMonitor()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(search)
@@ -435,11 +436,12 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         }
     }
 
-    private func reload(selecting id: UUID? = nil) {
+    private func reload(selecting id: UUID? = nil, preservingSelection: Bool = true) {
         let q = search.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
         let pinnedOnly = tabs.selectedSegment == 1
         let cur = selectedIndex
-        let keep = id ?? (cur >= 0 && cur < rows.count ? rows[cur].id : nil)
+        // Reopening starts at the newest copy; updates within an open panel keep the selection.
+        let keep = id ?? (preservingSelection && cur >= 0 && cur < rows.count ? rows[cur].id : nil)
         rows = store.items.filter { (!pinnedOnly || $0.pinned) && (q.isEmpty || matches($0, q)) }
         if stripMode { collection.reloadData() } else { table.reloadData() }
         empty.stringValue = rows.isEmpty ? tr(store.items.isEmpty ? "panel.empty" : "panel.nomatch") : ""
