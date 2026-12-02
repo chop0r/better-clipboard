@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -28,6 +28,10 @@ internal sealed class History : Form {
     readonly List<Clip> items=new List<Clip>();
     readonly ListView list=new ListView();
     readonly ImageList previews=new ImageList();
+    readonly TextBox search=new TextBox();
+    bool pinnedOnly;
+    static readonly Color Surface=Color.FromArgb(43,46,52);
+    static readonly Color SelectedColor=Color.FromArgb(21,105,213);
     readonly NotifyIcon tray=new NotifyIcon();
     readonly string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Better Clipboard");
     readonly Shortcut shortcut;
@@ -36,23 +40,38 @@ internal sealed class History : Form {
     bool replace=true;
     bool exiting;
     bool paused;
-    internal History() {
-        Text="Better Clipboard"; Width=430; Height=600; ShowInTaskbar=false;
+    internal History(bool preview=false) {
+        Text="Better Clipboard"; Width=360; Height=610; ShowInTaskbar=false;
+        FormBorderStyle=FormBorderStyle.None; BackColor=Surface; ForeColor=Color.White;
+        Font=new Font("Segoe UI",10); Padding=new Padding(8);
         StartPosition=FormStartPosition.Manual; TopMost=true; KeyPreview=true;
-        var title=new Label{Text="Clipboard history",Dock=DockStyle.Top,Height=46,Padding=new Padding(12,10,0,0),Font=new Font("Segoe UI",15,FontStyle.Bold)};
+        var top=new TableLayoutPanel{Dock=DockStyle.Top,Height=39,ColumnCount=3,Padding=new Padding(0,0,0,6)};
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,49));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,72));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        var all=MakeButton("All",()=>{pinnedOnly=false;Fill();});
+        var pinned=MakeButton("Pinned",()=>{pinnedOnly=true;Fill();});
+        all.Dock=DockStyle.Fill;pinned.Dock=DockStyle.Fill;
+        search.Dock=DockStyle.Fill;search.BackColor=Color.FromArgb(59,63,70);search.ForeColor=Color.White;
+        search.BorderStyle=BorderStyle.FixedSingle;search.Margin=new Padding(6,5,0,0);
+        search.TextChanged+=(s,e)=>Fill();
+        top.Controls.Add(all,0,0);top.Controls.Add(pinned,1,0);top.Controls.Add(search,2,0);
         previews.ImageSize=new Size(64,48); previews.ColorDepth=ColorDepth.Depth32Bit;
         list.Dock=DockStyle.Fill; list.View=View.Details; list.FullRowSelect=true;
         list.HeaderStyle=ColumnHeaderStyle.None; list.MultiSelect=false; list.SmallImageList=previews;
-        list.Columns.Add("Item",370);
+        list.BorderStyle=BorderStyle.None;list.BackColor=Surface;list.ForeColor=Color.White;
+        list.OwnerDraw=true;list.HideSelection=false;
+        list.DrawSubItem+=DrawRow;
+        list.Columns.Add("Item",320);
+        list.ClientSizeChanged+=(s,e)=>list.Columns[0].Width=Math.Max(0,list.ClientSize.Width-SystemInformation.VerticalScrollBarWidth);
+        list.Columns[0].Width=320;
         list.DoubleClick+=(s,e)=>Paste(Selected());
-        var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=42,Padding=new Padding(6)};
-        Action<string,Action> add=(name,action)=>{
-            var b=new Button{Text=name,AutoSize=true};
-            b.Click+=(s,e)=>action(); buttons.Controls.Add(b);
-        };
-        add("Paste",()=>Paste(Selected())); add("Edit image",Edit);
-        add("Pin / unpin",Pin); add("Delete",DeleteSelected);
-        Controls.Add(list);Controls.Add(buttons);Controls.Add(title);
+        var footer=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=36,Padding=new Padding(0,4,0,0)};
+        footer.Controls.Add(MakeButton("Paste",()=>Paste(Selected())));
+        footer.Controls.Add(MakeButton("Edit image",Edit));
+        footer.Controls.Add(MakeButton("Pin / unpin",Pin));
+        footer.Controls.Add(MakeButton("Delete",DeleteSelected));
+        Controls.Add(list);Controls.Add(footer);Controls.Add(top);
         var menu=new ContextMenuStrip();
         menu.Items.Add("Open history",null,(s,e)=>OpenPanel());
         var sys=new ToolStripMenuItem("Replace Windows Win+V"){Checked=true,CheckOnClick=true};
@@ -60,6 +79,7 @@ internal sealed class History : Form {
         var pause=new ToolStripMenuItem("Pause history"){CheckOnClick=true};
         pause.CheckedChanged+=(s,e)=>paused=pause.Checked;menu.Items.Add(pause);
         menu.Items.Add("Exit",null,(s,e)=>{exiting=true;Close();Application.ExitThread();});
+        if(preview)return;
         tray.Icon=SystemIcons.Application;tray.Text="Better Clipboard";tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.DoubleClick+=(s,e)=>OpenPanel();
         var handle=Handle;
@@ -68,9 +88,30 @@ internal sealed class History : Form {
         try { CaptureClipboard(); } catch {}
         shortcut=new Shortcut(this,Matches,(key)=>{
             if(key=='V') {if(Visible) Hide();else OpenPanel();}
-            else if(Visible) Paste(items.ElementAtOrDefault(key-'1'));
+            else if(Visible && key-'1'<list.Items.Count) Paste(list.Items[key-'1'].Tag as Clip);
         });
         if(!shortcut.Installed) tray.ShowBalloonTip(5000,"Better Clipboard","Hotkeys unavailable. Open history from the tray.",ToolTipIcon.Warning);
+    }
+    Button MakeButton(string label,Action action) {
+        var b=new Button{Text=label,AutoSize=true,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(58,62,69),ForeColor=Color.White,Margin=new Padding(2)};
+        b.FlatAppearance.BorderSize=0;
+        b.Click+=(s,e)=>action();
+        return b;
+    }
+    void DrawRow(object sender,DrawListViewSubItemEventArgs e) {
+        var item=(Clip)e.Item.Tag;
+        var r=e.Bounds;
+        using(var fill=new SolidBrush(e.Item.Selected?SelectedColor:Surface))e.Graphics.FillRectangle(fill,r);
+        var badge=new Rectangle(r.X+8,r.Y+(r.Height-24)/2,42,24);
+        if(e.ItemIndex<9){
+            using(var fill=new SolidBrush(e.Item.Selected?Color.FromArgb(80,151,241):Color.FromArgb(58,75,98)))e.Graphics.FillRectangle(fill,badge);
+            TextRenderer.DrawText(e.Graphics,"Win "+(e.ItemIndex+1),Font,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+        }
+        var preview=new Rectangle(r.X+57,r.Y+(r.Height-42)/2,56,42);
+        if(e.Item.ImageIndex>=0) e.Graphics.DrawImage(previews.Images[e.Item.ImageIndex],preview);
+        else TextRenderer.DrawText(e.Graphics,item.Kind==2?"▤":"≡",Font,preview,Color.LightGray,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+        var label=new Rectangle(r.X+122,r.Y+3,Math.Max(0,r.Width-128),r.Height-6);
+        TextRenderer.DrawText(e.Graphics,(item.Pinned?"★ ":"")+item.Title,Font,label,Color.White,TextFormatFlags.EndEllipsis|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
     }
     bool Matches(int key,bool win) {
         bool ctrl=Native.Down(0x11), alt=Native.Down(0x12), shift=Native.Down(0x10);
@@ -138,6 +179,7 @@ internal sealed class History : Form {
             list.Items.Clear();previews.Images.Clear();
             for(int i=0;i<items.Count;i++){
                 var item=items[i]; var text=item.Title;
+                if((pinnedOnly && !item.Pinned) || (search.Text.Length>0 && text.IndexOf(search.Text,StringComparison.CurrentCultureIgnoreCase)<0))continue;
                 if(text.Length>90)text=text.Substring(0,90)+"…";
                 var row=new ListViewItem((i<9?"["+(i+1)+"] ":"")+(item.Pinned?"★ ":"")+text){Tag=item};
                 if(item.Kind==1) try {
