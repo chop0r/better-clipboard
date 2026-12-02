@@ -4,6 +4,7 @@ Unpack the complete Windows alpha ZIP into one folder and start BetterClipboard.
 
 - Win+V opens and closes history. Ctrl+Alt+V and the tray menu are fallbacks.
 - Choose an entry and press Enter, double-click, or press Win+1–9 while the panel is open. If Windows blocks automatic paste into the target window, press Ctrl+V manually.
+- Select Bottom strip from the tray to show horizontal cards. The same search, pin filter and Edit image action apply.
 - Ctrl+P pins or unpins, Delete removes the selected item, and Esc closes the panel.
 - Edit image opens the selected picture in Better Screenshot. Copy in the editor returns the edited PNG to history.
 - The tray menu can pause history and temporarily give Win+V back to Windows. Exiting unhooks the shortcut.
