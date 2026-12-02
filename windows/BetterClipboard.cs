@@ -84,8 +84,17 @@ internal sealed class History : Form {
             list.SelectedIndex=index;
             if(e.Button==MouseButtons.Left && e.X>list.ClientSize.Width-43 && ((Clip)list.Items[index]).Kind==1)Edit();
         };
-        var footer=new Label{Dock=DockStyle.Bottom,Height=23,Text="↵ paste    Win 1–9 quick paste    Ctrl P pin    Del delete",
-            ForeColor=Color.FromArgb(176,176,176),Font=new Font("Segoe UI",8),TextAlign=ContentAlignment.MiddleCenter};
+        var footer=new Label{Dock=DockStyle.Bottom,Height=23,AccessibleName="Enter paste, Windows 1 to 9 quick paste, Control P pin, Delete remove",
+            ForeColor=Color.FromArgb(176,176,176),Font=new Font("Segoe UI",8)};
+        footer.Paint+=(sender,e)=>{
+            const string left="↵ paste    ",right=" 1–9 quick paste    Ctrl P pin    Del delete";
+            int first=TextRenderer.MeasureText(left,footer.Font,Size.Empty,TextFormatFlags.NoPadding).Width;
+            int last=TextRenderer.MeasureText(right,footer.Font,Size.Empty,TextFormatFlags.NoPadding).Width;
+            int x=(footer.Width-first-last-8)/2,y=(footer.Height-footer.Font.Height)/2;
+            TextRenderer.DrawText(e.Graphics,left,footer.Font,new Point(x,y),footer.ForeColor,TextFormatFlags.NoPadding);
+            DrawWindows(e.Graphics,x+first,y+(footer.Font.Height-8)/2,8,footer.ForeColor);
+            TextRenderer.DrawText(e.Graphics,right,footer.Font,new Point(x+first+8,y),footer.ForeColor,TextFormatFlags.NoPadding);
+        };
         var rowMenu=new ContextMenuStrip();
         rowMenu.Items.Add("Paste",null,(s,e)=>Paste(Selected()));
         rowMenu.Items.Add("Edit image",null,(s,e)=>Edit());
@@ -99,7 +108,7 @@ internal sealed class History : Form {
         Controls.Add(list);Controls.Add(strip);Controls.Add(footer);Controls.Add(header);
         var menu=new ContextMenuStrip();
         menu.Items.Add("Open history",null,(s,e)=>OpenPanel());
-        var sys=new ToolStripMenuItem("Replace Windows Win+V"){Checked=true,CheckOnClick=true};
+        var sys=new ToolStripMenuItem("Replace Windows ⊞+V"){Checked=true,CheckOnClick=true};
         sys.CheckedChanged+=(s,e)=>replace=sys.Checked; menu.Items.Add(sys);
         var pause=new ToolStripMenuItem("Pause history"){CheckOnClick=true};
         pause.CheckedChanged+=(s,e)=>paused=pause.Checked;menu.Items.Add(pause);
@@ -124,7 +133,31 @@ internal sealed class History : Form {
         var b=new Button{Text=label,AutoSize=true,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(90,90,90),ForeColor=Color.White,Margin=new Padding(2)};
         b.FlatAppearance.BorderSize=0;b.Margin=new Padding(0,0,0,0);
         b.Click+=(s,e)=>action();
+        b.Paint+=(sender,e)=>{
+            var g=e.Graphics;
+            g.Clear(Surface);g.SmoothingMode=SmoothingMode.AntiAlias;
+            using(var path=Round(Rectangle.Inflate(b.ClientRectangle,-1,-1),6))
+                using(var brush=new SolidBrush(b.BackColor))g.FillPath(brush,path);
+            TextRenderer.DrawText(g,b.Text,b.Font,b.ClientRectangle,b.ForeColor,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+            if(b.Focused)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(b.ClientRectangle,-5,-4));
+        };
         return b;
+    }
+    static void DrawWindows(Graphics g,int x,int y,int size,Color color){
+        int pane=(size-1)/2;
+        using(var fill=new SolidBrush(color)){
+            g.FillRectangle(fill,x,y,pane,pane);g.FillRectangle(fill,x+pane+1,y,pane,pane);
+            g.FillRectangle(fill,x,y+pane+1,pane,pane);g.FillRectangle(fill,x+pane+1,y+pane+1,pane,pane);
+        }
+    }
+    void DrawBadge(Graphics g,Rectangle bounds,int number,Color color){
+        string digit=number.ToString();
+        int width=TextRenderer.MeasureText(digit,Font,Size.Empty,TextFormatFlags.NoPadding).Width;
+        int x=bounds.X+(bounds.Width-11-3-width)/2;
+        DrawWindows(g,x,bounds.Y+(bounds.Height-11)/2,11,color);
+        TextRenderer.DrawText(g,digit,Font,new Rectangle(x+14,bounds.Y,width+1,bounds.Height),color,
+            TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
     }
     void RoundPanel(){
         using(var path=Round(new Rectangle(0,0,Width,Height),14))Region=new Region(path);
@@ -171,7 +204,7 @@ internal sealed class History : Form {
         if(index<9){
             var badge=new Rectangle(8,8,46,26);
             using(var path=Round(badge,8))using(var fill=new SolidBrush(Color.FromArgb(66,88,117)))g.FillPath(fill,path);
-            TextRenderer.DrawText(g,"Win "+(index+1),Font,badge,Color.FromArgb(33,147,255),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+            DrawBadge(g,badge,index+1,Color.FromArgb(33,147,255));
         }
         Bitmap thumb;
         if(previews.TryGetValue(item,out thumb)){
@@ -217,8 +250,7 @@ internal sealed class History : Form {
         if(e.Index<9){
             using(var path=Round(badge,8))using(var fill=new SolidBrush(selected?Color.FromArgb(92,161,248):Color.FromArgb(63,80,103)))
                 e.Graphics.FillPath(fill,path);
-            TextRenderer.DrawText(e.Graphics,"Win "+(e.Index+1),Font,badge,selected?Color.White:Color.FromArgb(36,146,255),
-                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+            DrawBadge(e.Graphics,badge,e.Index+1,selected?Color.White:Color.FromArgb(36,146,255));
         }
         var preview=new Rectangle(r.X+71,r.Y+(r.Height-(item.Kind==1?59:25))/2,item.Kind==1?87:26,item.Kind==1?59:25);
         Bitmap thumbnail;
