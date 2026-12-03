@@ -36,6 +36,10 @@ internal sealed class History : Form {
     readonly Panel header=new Panel();
     Label footer;
     readonly FlowLayoutPanel strip=new FlowLayoutPanel();
+    readonly System.Windows.Forms.Timer panelTimer=new System.Windows.Forms.Timer{Interval=16};
+    readonly System.Media.SoundPlayer copyChime=new System.Media.SoundPlayer(CreateCopyChime());
+    readonly Font badgeFont=new Font("Segoe UI",15,FontStyle.Bold);
+    bool quickKeys,pointerDown;
     bool bottomStrip;
     bool pinnedOnly;
     Button allTab,pinnedTab;
@@ -60,7 +64,7 @@ internal sealed class History : Form {
     static readonly int[] HistorySizes={50,100,200,500};
     static readonly int[] RetentionDays={0,1,7,30};
     int retention=SettingsWindow.Read("Clipboard","Retention",0,3);
-    bool copySound=SettingsWindow.Read("Clipboard","CopySound",0,1)==1;
+    bool copySound=SettingsWindow.Read("Clipboard","CopySound",1,1)==1;
     int historySize=SettingsWindow.Read("Clipboard","HistorySize",1,3);
     readonly Label empty=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.TopCenter,Padding=new Padding(8,18,8,0)};
     bool exiting;
@@ -117,6 +121,19 @@ internal sealed class History : Form {
         rowMenu.Items.Add(Ui.Label("Pin / unpin"),null,(s,e)=>Pin());
         rowMenu.Items.Add(Ui.Label("Delete"),null,(s,e)=>DeleteSelected());
         list.ContextMenuStrip=rowMenu;
+        panelTimer.Tick+=(sender,e)=>UpdatePanelInput(Native.Down(0x5B)||Native.Down(0x5C),
+            Native.Down(0x01)||Native.Down(0x02)||Native.Down(0x04),Cursor.Position,rowMenu.Visible);
+        VisibleChanged+=(sender,e)=>{
+            if(Visible){
+                pointerDown=Native.Down(0x01)||Native.Down(0x02)||Native.Down(0x04);
+                SetQuickKeys(Native.Down(0x5B)||Native.Down(0x5C));panelTimer.Start();
+            }else{panelTimer.Stop();SetQuickKeys(false);}
+        };
+        Deactivate+=(sender,e)=>{
+            if(Visible)BeginInvoke((Action)(()=>{
+                if(Visible && !ContainsFocus && !rowMenu.Visible && !Bounds.Contains(Cursor.Position))Hide();
+            }));
+        };
         strip.Dock=DockStyle.Fill;strip.WrapContents=false;strip.AutoScroll=true;strip.Visible=false;
         strip.Padding=new Padding(6,7,0,0);strip.ContextMenuStrip=rowMenu;
         list.SelectedIndexChanged+=(sender,e)=>{if(bottomStrip)strip.Invalidate(true);};
@@ -140,7 +157,7 @@ internal sealed class History : Form {
         var handle=Handle;
         ReadHistory();
         if(!Native.AddClipboardFormatListener(handle)) throw new InvalidOperationException("Clipboard listener failed.");
-        try { CaptureClipboard(); } catch {}
+        try { CaptureClipboard(false); } catch {}
         shortcut=new Shortcut(this,Matches,(key)=>{
             if(key=='V') {if(Visible) Hide();else OpenPanel();}
             else if(Visible && key-'1'<list.Items.Count) Paste(list.Items[key-'1'] as Clip);
@@ -181,6 +198,7 @@ internal sealed class History : Form {
         });
         settings.Toggle(Ui.Label("Play a sound on copy"),copySound,v=>{
             copySound=v;SettingsWindow.Write("Clipboard","CopySound",v?1:0);
+            if(v)PlayCopyChime();
         });
         settings.Choice(Ui.Label("Interface language (restart)"),new[]{"English","Русский"},Ui.Russian?1:0,
             v=>SettingsWindow.Write("Clipboard","UiLanguage",v));
@@ -209,14 +227,48 @@ internal sealed class History : Form {
             g.FillRectangle(fill,x,y+pane+1,pane,pane);g.FillRectangle(fill,x+pane+1,y+pane+1,pane,pane);
         }
     }
-    void DrawBadge(Graphics g,Rectangle bounds,int number,Color color){
-        string digit=number.ToString();
-        int width=TextRenderer.MeasureText(digit,Font,Size.Empty,TextFormatFlags.NoPadding).Width;
-        int x=bounds.X+(bounds.Width-11-3-width)/2;
-        DrawWindows(g,x,bounds.Y+(bounds.Height-11)/2,11,color);
-        TextRenderer.DrawText(g,digit,Font,new Rectangle(x+14,bounds.Y,width+1,bounds.Height),color,
-            TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+    void UpdatePanelInput(bool win,bool down,Point pointer,bool menuVisible){
+        SetQuickKeys(win);
+        if(down&&!pointerDown&&!Bounds.Contains(pointer)&&!menuVisible)Hide();
+        pointerDown=down;
     }
+    void SetQuickKeys(bool enabled){
+        if(quickKeys==enabled)return;
+        quickKeys=enabled;
+        list.Invalidate();strip.Invalidate(true);
+    }
+    void DrawQuickNumber(Graphics g,Rectangle bounds,int number,bool selected){
+        var color=selected?Color.White:PanelInk;
+        if(quickKeys){
+            using(var path=Round(bounds,8))
+            using(var fill=new SolidBrush(selected?Color.FromArgb(44,255,255,255):Color.FromArgb(0,104,219)))
+                g.FillPath(fill,path);
+            color=Color.White;
+        }
+        TextRenderer.DrawText(g,number.ToString(),quickKeys?badgeFont:Font,bounds,color,
+            TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+    }
+    static MemoryStream CreateCopyChime(){
+        const int rate=22050,count=2205;
+        var stream=new MemoryStream();
+        using(var writer=new BinaryWriter(stream,System.Text.Encoding.ASCII,true)){
+            writer.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
+            writer.Write(36+count*2);
+            writer.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt "));
+            writer.Write(16);writer.Write((short)1);writer.Write((short)1);
+            writer.Write(rate);writer.Write(rate*2);writer.Write((short)2);writer.Write((short)16);
+            writer.Write(System.Text.Encoding.ASCII.GetBytes("data"));writer.Write(count*2);
+            for(int i=0;i<count;i++){
+                double t=(double)i/rate,envelope=Math.Min(1,i/85.0)*Math.Pow(1.0-i/(double)count,2);
+                writer.Write((short)((Math.Sin(2*Math.PI*880*t)+0.4*Math.Sin(2*Math.PI*1320*t))*12000*envelope));
+            }
+        }
+        stream.Position=0;return stream;
+    }
+    void PlayCopyChime(){
+        try{copyChime.Play();}catch(InvalidOperationException){Debug.WriteLine("Copy sound is unavailable.");}
+    }
+
     void RoundPanel(){
         using(var path=Round(new Rectangle(0,0,Width,Height),14))Region=new Region(path);
     }
@@ -259,11 +311,7 @@ internal sealed class History : Form {
         using(var border=new Pen(selected?SelectedColor:Color.FromArgb(108,108,108),selected?2:1)){
             g.FillPath(fill,path);g.DrawPath(border,path);
         }
-        if(index<9){
-            var badge=new Rectangle(8,8,46,26);
-            using(var path=Round(badge,8))using(var fill=new SolidBrush(Color.FromArgb(66,88,117)))g.FillPath(fill,path);
-            DrawBadge(g,badge,index+1,Color.FromArgb(33,147,255));
-        }
+        if(index<9)DrawQuickNumber(g,new Rectangle(8,8,46,26),index+1,selected);
         Bitmap thumb;
         if(previews.TryGetValue(item,out thumb)){
             var box=new Rectangle(20,40,160,100);
@@ -305,10 +353,7 @@ internal sealed class History : Form {
         if(selected)using(var path=Round(new Rectangle(r.X,r.Y+1,r.Width,r.Height-2),9))
             using(var fill=new SolidBrush(SelectedColor))e.Graphics.FillPath(fill,path);
         var badge=new Rectangle(r.X+18,r.Y+(r.Height-26)/2,48,26);
-        if(e.Index<9)
-            TextRenderer.DrawText(e.Graphics,(e.Index+1).ToString(),Font,badge,
-                selected?Color.White:(light?Color.DimGray:Color.Silver),
-                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+        if(e.Index<9)DrawQuickNumber(e.Graphics,badge,e.Index+1,selected);
         var preview=new Rectangle(r.X+71,r.Y+(r.Height-(item.Kind==1?59:25))/2,item.Kind==1?87:26,item.Kind==1?59:25);
         Bitmap thumbnail;
         if(previews.TryGetValue(item,out thumbnail)){
@@ -389,7 +434,7 @@ internal sealed class History : Form {
     static Clip Pack(byte kind,string value) {
         return new Clip{Kind=kind,Payload=System.Text.Encoding.UTF8.GetBytes(value)};
     }
-    void CaptureClipboard() {
+    void CaptureClipboard(bool notify=true) {
         var item=FromClipboard(Clipboard.GetDataObject());
         if(item==null || item.Payload.Length>32*1024*1024) return;
         var duplicate=items.Find(x=>x.Kind==item.Kind && x.Payload.SequenceEqual(item.Payload));
@@ -399,7 +444,7 @@ internal sealed class History : Form {
             var cutoff=DateTime.UtcNow.AddDays(-RetentionDays[retention]);
             items.RemoveAll(x=>!x.Pinned && x.CapturedUtc<cutoff);
         }
-        if(copySound && duplicate==null)System.Media.SystemSounds.Asterisk.Play();
+        if(copySound && notify)PlayCopyChime();
         while(items.Count>HistorySizes[historySize] || items.Sum(x=>(long)x.Payload.Length)>96*1024*1024) {
             var old=items.FindLastIndex(x=>!x.Pinned);
             if(old<0) break;
@@ -515,6 +560,7 @@ internal sealed class History : Form {
         if(disposing){
             if(shortcut!=null)shortcut.Dispose();
             if(IsHandleCreated)Native.RemoveClipboardFormatListener(Handle);
+            panelTimer.Dispose();badgeFont.Dispose();copyChime.Stream.Dispose();copyChime.Dispose();
             tray.Dispose();ClearPreviews();
         }
         base.Dispose(disposing);
