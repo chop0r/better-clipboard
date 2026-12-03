@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -91,5 +91,43 @@ internal static class ClipImage {
         }
         var image=data.GetData(DataFormats.Bitmap,true) as Image;
         return image==null?null:new Bitmap(image);
+    }
+}
+
+internal sealed class SettingsWindow : Form {
+    readonly TableLayoutPanel fields=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,AutoScroll=true,Padding=new Padding(18)};
+    internal SettingsWindow(string title,int height) {
+        Text=title;ClientSize=new Size(440,height);FormBorderStyle=FormBorderStyle.FixedDialog;
+        MaximizeBox=false;MinimizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+        Font=new Font("Segoe UI",9);ShowInTaskbar=false;
+        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,174));
+        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        Controls.Add(fields);
+    }
+    void Add(string title, Control control) {
+        int row=fields.RowCount++;
+        fields.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
+        fields.Controls.Add(new Label{Text=title,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleRight},0,row);
+        control.Anchor=AnchorStyles.Left;fields.Controls.Add(control,1,row);
+    }
+    internal void Choice(string title,string[] values,int chosen,Action<int> change) {
+        var box=new ComboBox{Width=174,DropDownStyle=ComboBoxStyle.DropDownList};
+        box.Items.AddRange(values);box.SelectedIndex=chosen;
+        box.SelectedIndexChanged+=(s,e)=>change(box.SelectedIndex);Add(title,box);
+    }
+    internal void Toggle(string title,bool checkedValue,Action<bool> change) {
+        var box=new CheckBox{Text=title,Checked=checkedValue,AutoSize=true};
+        box.CheckedChanged+=(s,e)=>change(box.Checked);Add("",box);
+    }
+    internal void Info(string title,string value) {
+        Add(title,new Label{Text=value,AutoSize=true});
+    }
+    static string Key(string app){return @"Software\Better Tools\"+app;}
+    internal static int Read(string app,string name,int fallback,int max) {
+        object value=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\"+Key(app),name,fallback);
+        return value is int && (int)value>=0 && (int)value<=max?(int)value:fallback;
+    }
+    internal static void Write(string app,string name,int value) {
+        Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\"+Key(app),name,value);
     }
 }
