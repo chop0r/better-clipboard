@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 internal static class Native {
+    internal static readonly Icon AppIcon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)??SystemIcons.Application;
     [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] internal static extern bool AddClipboardFormatListener(IntPtr hwnd);
@@ -209,6 +210,8 @@ internal static class Ui {
         {"Paste automatically","Вставлять автоматически"},
         {"Replace Windows shortcut","Заменять горячую клавишу"},
         {"Play a sound on copy","Звук при копировании"},
+        {"Copy sound","Сигнал копирования"},
+        {"Built-in chime","Встроенный сигнал"},
         {"No results","Ничего не найдено"},
         {"No pinned items","Нет закреплённых записей"},
         {"Clipboard history is empty","История буфера пуста"},

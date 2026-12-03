@@ -37,7 +37,9 @@ internal sealed class History : Form {
     Label footer;
     readonly FlowLayoutPanel strip=new FlowLayoutPanel();
     readonly System.Windows.Forms.Timer panelTimer=new System.Windows.Forms.Timer{Interval=16};
-    readonly System.Media.SoundPlayer copyChime=new System.Media.SoundPlayer(CreateCopyChime());
+    static readonly string[] MacSounds={"Pop","Tink","Glass","Ping","Bottle","Morse","Purr","Frog","Hero","Funk"};
+    readonly System.Media.SoundPlayer fallbackChime=new System.Media.SoundPlayer(CreateCopyChime());
+    System.Media.SoundPlayer importedChime;
     readonly Font badgeFont=new Font("Segoe UI",15,FontStyle.Bold);
     bool quickKeys,pointerDown;
     bool bottomStrip;
@@ -65,11 +67,13 @@ internal sealed class History : Form {
     static readonly int[] RetentionDays={0,1,7,30};
     int retention=SettingsWindow.Read("Clipboard","Retention",0,3);
     bool copySound=SettingsWindow.Read("Clipboard","CopySound",1,1)==1;
+    int soundIndex=SettingsWindow.Read("Clipboard","SoundIndex",0,MacSounds.Length-1);
     int historySize=SettingsWindow.Read("Clipboard","HistorySize",1,3);
     readonly Label empty=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.TopCenter,Padding=new Padding(8,18,8,0)};
     bool exiting;
     bool paused;
     internal History(bool preview=false) {
+        Icon=Native.AppIcon;
         Text="Better Clipboard"; Width=340; Height=640; ShowInTaskbar=false;
         FormBorderStyle=FormBorderStyle.None; BackColor=Surface; ForeColor=PanelInk;
         Font=new Font("Segoe UI",9); Padding=new Padding(6);
@@ -152,7 +156,7 @@ internal sealed class History : Form {
         if(position==2)SetBottomStrip(true);
         Fill();
         if(preview)return;
-        tray.Icon=SystemIcons.Application;tray.Text="Better Clipboard";tray.ContextMenuStrip=menu;tray.Visible=true;
+        tray.Icon=Native.AppIcon;tray.Text="Better Clipboard";tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.DoubleClick+=(s,e)=>OpenPanel();
         var handle=Handle;
         ReadHistory();
@@ -166,7 +170,7 @@ internal sealed class History : Form {
     }
     void OpenSettings() {
         if(settings!=null && !settings.IsDisposed){settings.Activate();return;}
-        settings=new SettingsWindow(Ui.Label("Better Clipboard Settings"),394,!light);
+        settings=new SettingsWindow(Ui.Label("Better Clipboard Settings"),426,!light);
         settings.Info(Ui.Label("Windows shortcut"),"Win + V");
         settings.Choice(Ui.Label("Alternative shortcut"),SettingsWindow.AlternativeShortcuts("V"),alternative,v=>{
             alternative=v;SettingsWindow.Write("Clipboard","Alternative",v);
@@ -200,9 +204,16 @@ internal sealed class History : Form {
             copySound=v;SettingsWindow.Write("Clipboard","CopySound",v?1:0);
             if(v)PlayCopyChime();
         });
+        var available=Enumerable.Range(0,MacSounds.Length).Where(i=>i==0||File.Exists(MacSoundFile(i))).ToList();
+        settings.Choice(Ui.Label("Copy sound"),available.Select(i=>i==0&&!File.Exists(MacSoundFile(i))
+            ?Ui.Label("Built-in chime"):MacSounds[i]).ToArray(),Math.Max(0,available.IndexOf(soundIndex)),v=>{
+            soundIndex=available[v];SettingsWindow.Write("Clipboard","SoundIndex",soundIndex);
+            PlayCopyChime();
+        });
         settings.Choice(Ui.Label("Interface language (restart)"),new[]{"English","Русский"},Ui.Russian?1:0,
             v=>SettingsWindow.Write("Clipboard","UiLanguage",v));
         settings.StartAtLogin("Better Clipboard");
+        settings.Icon=Native.AppIcon;
         settings.Show();
     }
     Button MakeButton(string label,Action action) {
@@ -265,8 +276,19 @@ internal sealed class History : Form {
         }
         stream.Position=0;return stream;
     }
+    static string MacSoundFile(int index){
+        return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Sounds",MacSounds[index]+".wav");
+    }
     void PlayCopyChime(){
-        try{copyChime.Play();}catch(InvalidOperationException){Debug.WriteLine("Copy sound is unavailable.");}
+        string path=MacSoundFile(soundIndex);
+        try{
+            if(File.Exists(path)){
+                if(importedChime==null)importedChime=new System.Media.SoundPlayer(path);
+                else if(importedChime.SoundLocation!=path)importedChime.SoundLocation=path;
+                importedChime.Play();
+            }else fallbackChime.Play();
+        }catch(InvalidOperationException){fallbackChime.Play();}
+        catch(IOException){fallbackChime.Play();}
     }
 
     void RoundPanel(){
@@ -560,7 +582,8 @@ internal sealed class History : Form {
         if(disposing){
             if(shortcut!=null)shortcut.Dispose();
             if(IsHandleCreated)Native.RemoveClipboardFormatListener(Handle);
-            panelTimer.Dispose();badgeFont.Dispose();copyChime.Stream.Dispose();copyChime.Dispose();
+            panelTimer.Dispose();badgeFont.Dispose();fallbackChime.Stream.Dispose();fallbackChime.Dispose();
+            if(importedChime!=null)importedChime.Dispose();
             tray.Dispose();ClearPreviews();
         }
         base.Dispose(disposing);
