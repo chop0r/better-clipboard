@@ -1,14 +1,22 @@
 # Better Clipboard
 
-Clipboard history for macOS, the way Windows does it with **Win+V**. Free and open source — a free alternative to paid clipboard managers.
+Free, open-source clipboard history for macOS with search, pins, image previews, and quick paste.
 
 **English** | [Русский](#русская-версия)
 
 ![Clipboard history](docs/screenshots/panel.png)
 
-Bottom position (a strip of cards):
-
 ![Bottom strip](docs/screenshots/strip.png)
+
+<a id="macos-screenshots"></a>
+<details>
+<summary>More macOS screenshots · Ещё скриншоты macOS</summary>
+
+| Search · Поиск | Edited screenshot in history · Снимок после правки | Settings · Настройки |
+| --- | --- | --- |
+| <img src="docs/screenshots/macos-history-search.png" width="155" alt="Search results in Better Clipboard"> | <img src="docs/screenshots/macos-screenshot-history.png" width="155" alt="Original and edited screenshots in clipboard history"> | <img src="docs/screenshots/macos-settings.png" width="340" alt="Better Clipboard settings"> |
+
+</details>
 
 ## Features
 
@@ -82,7 +90,9 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 
 ![Лента снизу](docs/screenshots/strip.png)
 
-История буфера обмена для macOS, как **Win+V** в Windows. Бесплатно и с открытым кодом — бесплатная альтернатива платным менеджерам буфера.
+Бесплатная история буфера для macOS с поиском, закреплением, миниатюрами и быстрой вставкой.
+
+[Ещё скриншоты macOS](#macos-screenshots)
 
 ## Возможности
 
