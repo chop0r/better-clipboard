@@ -151,7 +151,26 @@ internal static class PairedWindowsTests {
         }
     }
 
+    static void CheckWindowsKeyCapture(){
+        int left=WindowsKeyState.Left,right=WindowsKeyState.Right;
+        var keys=new WindowsKeyState();
+        Check(!keys.Handle(left,true,false)&&keys.PassedDown,"Win press outside history passes");
+        Check(!keys.Handle(left,true,true),"opening history during Win+V does not capture an earlier Win");
+        Check(!keys.Handle(left,false,true)&&!keys.IsDown,"the earlier Win release reaches Windows");
+        Check(keys.Handle(right,true,true)&&keys.IsDown&&!keys.PassedDown,"right Win in focused history is captured");
+        Check(keys.Handle(right,true,false),"captured autorepeat stays suppressed after focus loss");
+        Check(keys.Handle(left,true,true),"left Win can be captured independently");
+        Check(keys.Handle(right,false,false)&&keys.IsDown,"right Win release after hide leaves left Win held");
+        Check(keys.Handle(left,false,false)&&!keys.IsDown,"captured pair closes even after history hides");
+        Check(!keys.Handle(right,true,false)&&!keys.Handle(right,false,false),"Win works outside history again");
+        keys.Seed(true,false);
+        Check(keys.IsDown&&keys.PassedDown&&!keys.Handle(left,false,true),"Win held before hook installation remains passed");
+        Check(!keys.Handle(right,false,true)&&!keys.IsDown,"unmatched release is not swallowed");
+        Check(!keys.Handle(left,true,false)&&keys.Handle(right,true,true)&&keys.PassedDown,"passed and captured keys can overlap");
+        Check(keys.Handle(right,false,false)&&!keys.Handle(left,false,false)&&!keys.IsDown,"mixed releases stay paired");
+    }
     [STAThread] static void Main(string[] args){
+        CheckWindowsKeyCapture();
       try{
         string folder=args[0];
         Directory.CreateDirectory(folder);

@@ -26,6 +26,31 @@ internal static class Native {
     }
 }
 
+internal sealed class WindowsKeyState {
+    internal const int Left=0x5B,Right=0x5C;
+    int down,captured;
+
+    internal static bool IsWindowsKey(int key){return key==Left||key==Right;}
+    internal bool IsDown{get{return down!=0;}}
+    internal bool PassedDown{get{return (down&~captured)!=0;}}
+
+    internal void Seed(bool left,bool right){down=(left?1:0)|(right?2:0);captured=0;}
+
+    internal bool Handle(int key,bool pressed,bool capture){
+        int bit=key==Left?1:2;
+        if(pressed){
+            if((down&bit)==0 && capture)captured|=bit;
+            down|=bit;
+            return (captured&bit)!=0;
+        }
+        // Suppress the matching release even after the history window loses focus.
+        bool suppress=(captured&bit)!=0;
+        captured&=~bit;
+        down&=~bit;
+        return suppress;
+    }
+}
+
 internal sealed class Shortcut : IDisposable {
     delegate IntPtr Proc(int code, IntPtr msg, IntPtr payload);
     [DllImport("user32.dll", SetLastError=true)] static extern IntPtr SetWindowsHookEx(int type, Proc proc, IntPtr module, uint tid);
@@ -37,28 +62,34 @@ internal sealed class Shortcut : IDisposable {
     readonly Func<int,bool,bool> match;
     readonly Action<int> run;
     IntPtr handle;
-    int swallowed;
+    readonly System.Collections.Generic.HashSet<int> swallowed=new System.Collections.Generic.HashSet<int>();
+    readonly WindowsKeyState windowsKeys=new WindowsKeyState();
+    readonly Func<bool> captureWindows;
+    internal bool WindowsDown{get{return Installed?windowsKeys.IsDown:Native.Down(WindowsKeyState.Left)||Native.Down(WindowsKeyState.Right);}}
     internal bool Installed { get { return handle != IntPtr.Zero; } }
-    internal Shortcut(Control dispatcher, Func<int,bool,bool> match, Action<int> run) {
+    internal Shortcut(Control dispatcher, Func<int,bool,bool> match, Action<int> run, Func<bool> captureWindows) {
         this.dispatcher=dispatcher; this.match=match; this.run=run;
+        this.captureWindows=captureWindows;
+        windowsKeys.Seed(Native.Down(WindowsKeyState.Left),Native.Down(WindowsKeyState.Right));
         callback=Hook;
         handle=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);
     }
     IntPtr Hook(int code, IntPtr msg, IntPtr payload) {
         if(code>=0 && (Marshal.ReadInt32(payload,8)&0x10)==0) {
             int key=Marshal.ReadInt32(payload), message=msg.ToInt32();
-            if(key==swallowed) {
-                if(message==0x101 || message==0x105) swallowed=0;
+            bool pressed=message==0x100||message==0x104;
+            bool released=message==0x101||message==0x105;
+            if(WindowsKeyState.IsWindowsKey(key)&&(pressed||released)){
+                if(windowsKeys.Handle(key,pressed,pressed&&captureWindows()))return new IntPtr(1);
+            }else if(swallowed.Contains(key)){
+                if(released)swallowed.Remove(key);
                 return new IntPtr(1);
-            }
-            if(message==0x100 || message==0x104) {
-                bool win=Native.Down(0x5B)||Native.Down(0x5C);
-                if(match(key,win)) {
-                    swallowed=key;
-                    if(win) Native.Tap(0xFF);
-                    dispatcher.BeginInvoke((Action)(() => run(key)));
-                    return new IntPtr(1);
-                }
+            }else if(pressed && match(key,windowsKeys.IsDown)){
+                swallowed.Add(key);
+                // Win+V can start before history has focus; preserve its existing Start-menu masking.
+                if(windowsKeys.PassedDown)Native.Tap(0xFF);
+                dispatcher.BeginInvoke((Action)(() => run(key)));
+                return new IntPtr(1);
             }
         }
         return CallNextHookEx(handle,code,msg,payload);
