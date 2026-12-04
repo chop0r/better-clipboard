@@ -731,6 +731,8 @@ internal sealed class History : Form {
     void Edit() {
         var item=Selected();if(item==null || item.Kind!=1)return;
         var editor=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"BetterScreenshot.exe");
+        if(!File.Exists(editor))
+            editor=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Better Screenshot","BetterScreenshot.exe");
         if(!File.Exists(editor)){MessageBox.Show(this,Ui.Label("Place BetterScreenshot.exe alongside BetterClipboard.exe."),Text);return;}
         var bridge=Path.Combine(folder,"edit");
         Directory.CreateDirectory(bridge);

@@ -30,6 +30,7 @@ UninstallDisplayIcon={app}\BetterClipboard.exe
 AppMutex=Local\BetterClipboard.Windows
 CloseApplications=yes
 RestartApplications=no
+UsePreviousTasks=no
 OutputBaseFilename=Better-Clipboard-{#AppVersion}-Windows-Setup
 SetupIconFile=AppIcon.ico
 WizardStyle=modern
@@ -40,14 +41,22 @@ SolidCompression=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
+[CustomMessages]
+english.InstallScreenshot=Install Better Screenshot
+russian.InstallScreenshot=Установить Better Screenshot
+
 [Tasks]
+Name: "screenshot"; Description: "{cm:InstallScreenshot}"; Flags: unchecked
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
+Source: "dist\BetterScreenshot.exe"; DestDir: "{localappdata}\Programs\Better Screenshot"; Tasks: screenshot; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "..\LICENSE"; DestDir: "{localappdata}\Programs\Better Screenshot"; DestName: "BetterScreenshot-MIT.txt"; Tasks: screenshot; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "dist\BetterClipboard.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\BetterClipboardLink.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
+Name: "{userprograms}\Better Screenshot (Better Tools)"; Filename: "{localappdata}\Programs\Better Screenshot\BetterScreenshot.exe"; Tasks: screenshot; Flags: uninsneveruninstall
 Name: "{group}\{#InstallerAppName}"; Filename: "{app}\BetterClipboard.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\{#InstallerAppName}"; Filename: "{app}\BetterClipboard.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
