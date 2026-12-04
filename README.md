@@ -1,6 +1,6 @@
 # Better Clipboard
 
-Free, open-source clipboard history for **macOS and Windows**, with an optional shared clipboard over your local network. **0.4.0-beta.1** adds trusted devices, text/PNG exchange and native installers.
+Free, open-source clipboard history for **macOS and Windows**, with an optional shared clipboard over your local network. **0.4.0-beta.2** adds trusted devices, text/PNG exchange and native installers.
 
 **English** | [Русский](#русская-версия)
 
@@ -41,9 +41,11 @@ Native app screens with demonstration history; no personal clipboard content or 
 
 ## Install
 
-1. Download **Better-Clipboard-0.4.0-beta.1-macOS.dmg** or **Better-Clipboard-0.4.0-beta.1-Windows-Setup.exe** from [the beta release](https://github.com/chop0r/better-clipboard/releases/tag/v0.4.0-beta.1).
-2. **macOS15+ (Apple Silicon / Intel):** open the DMG, then its `.pkg`. The standard macOS Installer installs into Applications. Launch Better Clipboard there and follow its permissions wizard.
-3. **Windows11:** run Setup.exe. It installs per user, creates a Start menu entry and supports removal through Installed apps. Follow the LAN permission wizard if sharing is needed; local history works without network access.
+Optional: both installers can also install Better Screenshot. Leave the checkbox off if you already have the editor.
+
+1. Download **Better-Clipboard-0.4.0-beta.2-macOS.dmg** or **Better-Clipboard-0.4.0-beta.2-Windows-Setup.exe** from [the beta release](https://github.com/chop0r/better-clipboard/releases/tag/v0.4.0-beta.2).
+2. **macOS15+ (Apple Silicon / Intel):** open the DMG, then its `.pkg`. The standard macOS Installer installs into Applications. On Custom Install, optionally select Install Better Screenshot (unchecked by default). Launch Better Clipboard there and follow its permissions wizard.
+3. **Windows11:** run Setup.exe. It installs per user, creates a Start menu entry and supports removal through Installed apps. The installer offers Install Better Screenshot as an optional unchecked task. Follow the LAN permission wizard if sharing is needed; local history works without network access.
 
 These beta installers are not Developer ID/Authenticode signed or notarized. The operating system may ask you to review the publisher. No security settings are changed automatically. History, preferences and paired-device keys are preserved across installer updates/uninstall; removing the app does not erase your history.
 
@@ -63,7 +65,7 @@ macOS: Swift 5.9+ (Command Line Tools) and Go1.26+. Windows: see [Windows build 
 
 ```bash
 ./build.sh              # builds "Better Clipboard.app"
-./package.sh 0.4.0-beta.1      # universal .dmg installer in dist/
+./package.sh 0.4.0-beta.2      # universal .dmg installer in dist/
 ```
 
 ## Links
@@ -98,7 +100,7 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 
 ![Лента снизу](docs/screenshots/strip.png)
 
-История буфера обмена для **macOS и Windows**. В **0.4.0-beta.1** добавлены связывание устройств, общий буфер текста/PNG по локальной сети и полноценные установщики. Бесплатно и с открытым кодом.
+История буфера обмена для **macOS и Windows**. В **0.4.0-beta.2** добавлены связывание устройств, общий буфер текста/PNG по локальной сети и полноценные установщики. Бесплатно и с открытым кодом.
 
 Свяжите устройства один раз: сравните код и подтвердите **на обоих экранах**. «Офлайн» отключает сеть; «Принудительно» — отправка выбранной записи через ПКМ → «Отправить на…»; «Онлайн» — автоматический обмен новым текстом и PNG. Полученное можно отфильтровать по имени устройства. Передача файлов и папок по сети пока не поддерживается. Новые экраны показаны выше с демонстрационной историей.
 
@@ -118,7 +120,9 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 
 ## Установка
 
-1. Скачайте **macOS.dmg** или **Windows-Setup.exe** из [общего beta-релиза](https://github.com/chop0r/better-clipboard/releases/tag/v0.4.0-beta.1).
+В обоих установщиках есть необязательная галочка **«Установить Better Screenshot»**, по умолчанию выключена. На Mac она на странице выбора компонентов.
+
+1. Скачайте **macOS.dmg** или **Windows-Setup.exe** из [общего beta-релиза](https://github.com/chop0r/better-clipboard/releases/tag/v0.4.0-beta.2).
 2. На Mac откройте DMG и пакет `.pkg` внутри. Он устанавливает приложение в «Программы». Нужна macOS15+; Apple Silicon и Intel. При первом запуске мастер поможет с разрешениями.
 3. На Windows11 запустите Setup.exe. Приложение устанавливается для текущего пользователя, появляется в меню «Пуск» и удаляется через «Установленные приложения». Для обмена разрешите локальную сеть в мастере; без неё локальная история работает.
 
@@ -140,7 +144,7 @@ Beta-установщики пока без сертификатов Apple/Micro
 
 ```bash
 ./build.sh              # собирает "Better Clipboard.app"
-./package.sh 0.4.0-beta.1      # универсальный .dmg в dist/
+./package.sh 0.4.0-beta.2      # универсальный .dmg в dist/
 ```
 
 ## Ссылки

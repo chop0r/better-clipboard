@@ -8,7 +8,7 @@ command -v go >/dev/null || { echo "Go is needed to build BetterClipboardLink." 
 swift build -c release --arch arm64 --arch x86_64
 APP="Better Clipboard.app"
 rm -rf "$APP" dist/stage
-mkdir -p "$APP/Contents/MacOS" dist/stage
+mkdir -p "$APP/Contents/MacOS" dist/stage dist/components
 cp "$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/BetterClipboard" "$APP/Contents/MacOS/BetterClipboard"
 mkdir -p "$APP/Contents/Resources"; cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<PL
@@ -42,11 +42,36 @@ pkgbuild --analyze --root dist/pkg-root dist/components.plist
 /usr/libexec/PlistBuddy -c 'Add :0:BundleIsRelocatable bool false' dist/components.plist
 pkgbuild --root dist/pkg-root --component-plist dist/components.plist \
   --identifier com.chopor.betterclipboard.installer --version "$BUNDLE_VERSION" \
-  --install-location / "dist/stage/Better-Clipboard-$VERSION.pkg"
+  --install-location / dist/components/Clipboard.pkg
+./tools/package-macos-screenshot.sh
+cat > dist/distribution.xml <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>Better Clipboard $VERSION</title>
+  <options customize="always" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <volume-check script="true"><allowed-os-versions><os-version min="15.0"/></allowed-os-versions></volume-check>
+  <choices-outline><line choice="clipboard"/><line choice="screenshot"/></choices-outline>
+  <choice id="clipboard" title="Better Clipboard $VERSION" selected="true" enabled="false">
+    <pkg-ref id="com.chopor.betterclipboard.installer"/>
+  </choice>
+  <choice id="screenshot" title="Установить Better Screenshot" start_selected="false"
+    description="Better Screenshot 0.6.0 — редактор снимков. Необязательный компонент. Если приложение уже установлено, оставьте галочку выключенной. / Optional screenshot editor; leave unchecked if already installed.">
+    <pkg-ref id="com.chopor.betterscreenshot.installer"/>
+  </choice>
+  <pkg-ref id="com.chopor.betterclipboard.installer" version="$BUNDLE_VERSION">Clipboard.pkg</pkg-ref>
+  <pkg-ref id="com.chopor.betterscreenshot.installer" version="0.6.0">Screenshot.pkg</pkg-ref>
+</installer-gui-script>
+XML
+productbuild --distribution dist/distribution.xml --package-path dist/components \
+  "dist/stage/Better-Clipboard-$VERSION.pkg"
+cp docs/licenses/BetterScreenshot-MIT.txt dist/stage/BetterScreenshot-LICENSE.txt
 cat > dist/stage/INSTALL.txt <<TXT
 Better Clipboard $VERSION
 Open Better-Clipboard-$VERSION.pkg to install in /Applications.
 The standard macOS Installer handles installation and updates.
+On Custom Install, optionally select Install Better Screenshot. It is unchecked by default.
+Better Screenshot 0.6.0 is bundled from its official release; no install-time downloads.
 History, preferences and paired-device keys stay in your user Library.
 Launch Better Clipboard from Applications after installation.
 This beta is ad-hoc signed; the installer is not Developer ID signed/notarized.
