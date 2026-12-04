@@ -22,6 +22,10 @@ enum Links {
 enum Strings {
     // Columns: en, ru, uk, de, fr, es, zh, ja
     static let table: [String: [String]] = [
+        "panel.hint.copy": ["↩ copy   ⌘V paste   ⌘P pin   ⌘⌫ delete", "↩ скопировать   ⌘V вставить   ⌘P закрепить   ⌘⌫ удалить", "↩ копіювати   ⌘V вставити   ⌘P закріпити   ⌘⌫ видалити", "↩ kopieren   ⌘V einsetzen   ⌘P anheften   ⌘⌫ löschen", "↩ copier   ⌘V coller   ⌘P épingler   ⌘⌫ supprimer", "↩ copiar   ⌘V pegar   ⌘P fijar   ⌘⌫ borrar", "↩ 复制   ⌘V 粘贴   ⌘P 固定   ⌘⌫ 删除", "↩ コピー   ⌘V ペースト   ⌘P 固定   ⌘⌫ 削除"],
+        "lan.sendTo": ["Send to…", "Отправить на…", "Надіслати на…", "Senden an …", "Envoyer vers…", "Enviar a…", "发送到…", "送信先…"],
+        "lan.noDevice": ["No connected device", "Нет подключённых устройств", "Немає підключених пристроїв", "Kein verbundenes Gerät", "Aucun appareil connecté", "Sin dispositivos conectados", "没有已连接的设备", "接続中のデバイスなし"],
+        "lan.allSources": ["All devices", "Все устройства", "Усі пристрої", "Alle Geräte", "Tous les appareils", "Todos los dispositivos", "所有设备", "すべてのデバイス"],
         "menu.show": ["Show clipboard history", "Показать историю буфера", "Показати історію буфера", "Verlauf anzeigen", "Afficher l'historique", "Mostrar historial", "显示剪贴板历史", "履歴を表示"],
         "menu.pause": ["Pause recording", "Приостановить запись", "Призупинити запис", "Aufzeichnung pausieren", "Suspendre l'enregistrement", "Pausar registro", "暂停记录", "記録を一時停止"],
         "menu.resume": ["Resume recording", "Возобновить запись", "Відновити запис", "Aufzeichnung fortsetzen", "Reprendre l'enregistrement", "Reanudar registro", "恢复记录", "記録を再開"],

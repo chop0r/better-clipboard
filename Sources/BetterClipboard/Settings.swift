@@ -1,11 +1,53 @@
 import AppKit
 import Carbon.HIToolbox
 import ServiceManagement
+import Security
+import CryptoKit
 
 final class Settings {
     static let shared = Settings()
     static let changed = Notification.Name("BetterClipboardSettingsChanged")
     private let d = UserDefaults.standard
+
+    var permissionsSetupVersion: Int {
+        get { d.integer(forKey: "permissionsSetupVersion") }
+        set { d.set(newValue, forKey: "permissionsSetupVersion") }
+    }
+
+    private static let permissionsIdentity: String = {
+        let bundle = Bundle.main.bundleIdentifier ?? "BetterClipboard"
+        var code: SecCode?
+        var staticCode: SecStaticCode?
+        var info: CFDictionary?
+        if SecCodeCopySelf([], &code) == errSecSuccess, let code,
+           SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+           SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+           let fields = info as? [String: Any] {
+            if let team = fields[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty {
+                return "team:" + team + ":" + bundle
+            }
+            if let hash = fields[kSecCodeInfoUnique as String] as? Data {
+                return "adhoc:" + hash.map { String(format: "%02x", $0) }.joined()
+            }
+        }
+        if let url = Bundle.main.executableURL, let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
+            return "unsigned:" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
+        return bundle
+    }()
+
+    var needsPermissionsSetup: Bool {
+        permissionsSetupVersion < 1 || d.string(forKey: "permissionsSetupIdentity") != Self.permissionsIdentity
+    }
+    func completePermissionsSetup() {
+        permissionsSetupVersion = 1
+        d.set(Self.permissionsIdentity, forKey: "permissionsSetupIdentity")
+    }
+
+    var sharingMode: String {
+        get { let value = d.string(forKey: "sharingMode") ?? "offline"; return ["offline", "manual", "online"].contains(value) ? value : "offline" }
+        set { d.set(newValue, forKey: "sharingMode"); NotificationCenter.default.post(name: Settings.changed, object: nil) }
+    }
 
     var hotKeyCode: UInt32 {
         d.object(forKey: "hotKeyCode") == nil ? UInt32(kVK_ANSI_V) : UInt32(d.integer(forKey: "hotKeyCode"))
@@ -44,7 +86,10 @@ final class Settings {
 
     /// After choosing an item, press ⌘V in the app that was in front (needs Accessibility access).
     var autoPaste: Bool {
-        get { d.object(forKey: "autoPaste") == nil ? true : d.bool(forKey: "autoPaste") }
+        get {
+            if ProcessInfo.processInfo.environment["BC_TEST_MODE"] == "1" { return false }
+            return d.object(forKey: "autoPaste") == nil ? true : d.bool(forKey: "autoPaste")
+        }
         set { d.set(newValue, forKey: "autoPaste") }
     }
 
@@ -85,6 +130,7 @@ final class Settings {
 
     /// Turns launch-at-login on once, on the very first run; afterwards the user's choice wins.
     func applyLoginDefaultOnce() {
+        guard ProcessInfo.processInfo.environment["BC_TEST_MODE"] != "1" else { return }
         guard d.object(forKey: "loginDefaultApplied") == nil else { return }
         d.set(true, forKey: "loginDefaultApplied")
         launchAtLogin = true

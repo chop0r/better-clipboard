@@ -149,7 +149,7 @@ final class ClipCard: NSCollectionViewItem {
             card.preview.image = paths.first.map { NSWorkspace.shared.icon(forFile: $0) }
         }
         var detail: [String] = []
-        if let app = item.app { detail.append(app) }
+        if let origin = item.sourceDevice ?? item.app { detail.append(origin) }
         detail.append(ClipRow.relative.localizedString(for: item.date, relativeTo: Date()))
         card.footer.stringValue = detail.joined(separator: " · ")
         card.needsLayout = true

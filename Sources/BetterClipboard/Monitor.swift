@@ -9,6 +9,8 @@ final class ClipboardMonitor {
     private var last = NSPasteboard.general.changeCount
     private var timer: Timer?
     private var retries = 0
+    private let reader = ClipboardReadQueue()
+    var onLocalCapture: ((String, Data) -> Void)?
 
     /// Pasteboard markers used by password managers and other apps for secrets and temporary data.
     private static let ignoredTypes: Set<String> = [
@@ -28,51 +30,78 @@ final class ClipboardMonitor {
         timer = t
     }
 
+    private struct Snapshot {
+        var item: ClipItem?
+        var png: Data?
+        var remote = false
+    }
+
     private func poll() {
+        guard !reader.isReading, !Settings.shared.paused else { return }
         let pb = NSPasteboard.general
-        guard pb.changeCount != last else { return }
-        last = pb.changeCount
-        if ownChange == pb.changeCount {
-            ownChange = -1
-            return
-        }
-        guard !Settings.shared.paused else { return }
-        if let types = pb.types, types.contains(where: { Self.ignoredTypes.contains($0.rawValue) }) { return }
+        let change = pb.changeCount
+        guard change != last else { return }
+        last = change
+        if ownChange == change { ownChange = -1; return }
         let front = NSWorkspace.shared.frontmostApplication
         if let id = front?.bundleIdentifier, Self.ignoredApps.contains(id) { return }
-        let app = front?.localizedName
-        let store = ClipStore.shared
-        let before = store.items.first?.date
-        defer {
-            // Universal Clipboard (iPhone → Mac) can announce a change before the data has arrived: look again shortly.
-            let remote = pb.types?.contains { $0.rawValue == "com.apple.is-remote-clipboard" } == true
-            if remote, store.items.first?.date == before, retries < 20 {
-                retries += 1
-                last = pb.changeCount - 1
-            } else if last == pb.changeCount {
-                retries = 0
+        let source = front?.localizedName
+        reader.submit(read: { self.snapshot(NSPasteboard.general, source: source) }) { snapshot in
+            guard NSPasteboard.general.changeCount == change,
+                  self.ownChange != change, !Settings.shared.paused else { return }
+            guard var item = snapshot.item else {
+                if snapshot.remote, self.retries < 20 {
+                    self.retries += 1
+                    self.last = change - 1
+                } else { self.retries = 0 }
+                return
             }
+            self.retries = 0
+            let store = ClipStore.shared
+            if let png = snapshot.png, store.storedImageFile(hash: item.hash) == nil {
+                guard let name = store.writeImage(png) else { return }
+                item.imageFile = name
+            }
+            store.add(item)
+            if item.kind == .text, let text = item.text {
+                self.onLocalCapture?("text", Data(text.utf8))
+            } else if let png = snapshot.png {
+                self.onLocalCapture?("png", png)
+            }
+            self.playSound()
         }
+    }
 
+    private func snapshot(_ pb: NSPasteboard, source: String?) -> Snapshot {
+        let types = pb.types ?? []
+        if types.contains(where: { Self.ignoredTypes.contains($0.rawValue) }) { return Snapshot() }
+        let remote = types.contains { $0.rawValue == "com.apple.is-remote-clipboard" }
+        // Every content/provider request below runs on the one background reader.
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             let paths = urls.map(\.path)
-            store.add(ClipItem(kind: .files, paths: paths, hash: "f:" + paths.joined(separator: "\n"), date: Date(), app: app))
-            playSound()
-        } else if let s = pb.string(forType: .string), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            guard s.count <= Self.maxTextChars else { return }
-            store.add(ClipItem(kind: .text, text: s, hash: "t:" + s, date: Date(), app: app))
-            playSound()
-        } else if let png = pngData(pb), png.count <= Self.maxImageBytes {
-            let h = "i:" + sha(png)
-            var size: (Int, Int)?
-            if let rep = NSBitmapImageRep(data: png) { size = (rep.pixelsWide, rep.pixelsHigh) }
-            if store.contains(hash: h) {
-                store.add(ClipItem(kind: .image, hash: h, date: Date(), app: app))
-                playSound()
-            } else if let name = store.writeImage(png) {
-                store.add(ClipItem(kind: .image, imageFile: name, hash: h, date: Date(), app: app, width: size?.0, height: size?.1))
-                playSound()
-            }
+            return Snapshot(item: ClipItem(kind: .files, paths: paths, hash: "f:" + paths.joined(separator: "\n"), date: Date(), app: source), remote: remote)
+        }
+        if let text = pb.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard text.count <= Self.maxTextChars, !Self.isLanInvitation(text) else { return Snapshot() }
+            return Snapshot(item: ClipItem(kind: .text, text: text, hash: "t:" + text, date: Date(), app: source), remote: remote)
+        }
+        if let png = pngData(pb), png.count <= Self.maxImageBytes {
+            let image = NSBitmapImageRep(data: png)
+            return Snapshot(item: ClipItem(kind: .image, hash: "i:" + sha(png), date: Date(), app: source, width: image?.pixelsWide, height: image?.pixelsHigh), png: png, remote: remote)
+        }
+        return Snapshot(remote: remote)
+    }
+
+    /// Explicit sends use the same bounded background reader as monitoring.
+    func readLanPayload(completion: @escaping (((kind: String, data: Data)?) -> Void)) -> Bool {
+        let front = NSWorkspace.shared.frontmostApplication
+        if let id = front?.bundleIdentifier, Self.ignoredApps.contains(id) {
+            completion(nil)
+            return true
+        }
+        let change = NSPasteboard.general.changeCount
+        return reader.submit(read: { self.lanPayload(NSPasteboard.general) }) { payload in
+            completion(NSPasteboard.general.changeCount == change ? payload : nil)
         }
     }
 
@@ -88,6 +117,20 @@ final class ClipboardMonitor {
         s.play()
     }
 
+    private static func isLanInvitation(_ text: String) -> Bool {
+        LanInvitation.containsCredentials(text)
+    }
+
+    func lanPayload(_ pb: NSPasteboard) -> (kind: String, data: Data)? {
+        if pb.types?.contains(where: { Self.ignoredTypes.contains($0.rawValue) }) == true { return nil }
+        if let png = pngData(pb), png.count <= 32 * 1024 * 1024 { return ("png", png) }
+        if let text = pb.string(forType: .string), !Self.isLanInvitation(text) {
+            let data = Data(text.utf8)
+            if !data.isEmpty, data.count <= 1024 * 1024 { return ("text", data) }
+        }
+        return nil
+    }
+
     private func pngData(_ pb: NSPasteboard) -> Data? {
         if let d = pb.data(forType: .png) { return d }
         if let t = pb.data(forType: .tiff), let rep = NSBitmapImageRep(data: t) {
@@ -99,22 +142,38 @@ final class ClipboardMonitor {
 
 enum Paster {
     /// Puts the item back on the pasteboard and moves it to the top of the history.
-    static func write(_ item: ClipItem) {
-        let pb = NSPasteboard.general
-        pb.clearContents()
+    @discardableResult
+    static func write(_ item: ClipItem, to pb: NSPasteboard = .general) -> Bool {
+        let objects: [NSPasteboardWriting]
         switch item.kind {
         case .text:
-            pb.setString(item.text ?? "", forType: .string)
+            guard let text = item.text else { return false }
+            let object = NSPasteboardItem()
+            guard object.setString(text, forType: .string) else { return false }
+            objects = [object]
         case .image:
-            if let url = ClipStore.shared.imageURL(item), let data = try? Data(contentsOf: url) {
-                pb.setData(data, forType: .png)
-                if let tiff = NSImage(data: data)?.tiffRepresentation { pb.setData(tiff, forType: .tiff) }
+            guard let url = ClipStore.shared.imageURL(item),
+                  let data = try? Data(contentsOf: url),
+                  NSBitmapImageRep(data: data) != nil else { return false }
+            let object = NSPasteboardItem()
+            guard object.setData(data, forType: .png) else { return false }
+            if let tiff = NSImage(data: data)?.tiffRepresentation {
+                object.setData(tiff, forType: .tiff)
             }
+            objects = [object]
         case .files:
-            pb.writeObjects((item.paths ?? []).map { URL(fileURLWithPath: $0) as NSURL })
+            guard let paths = item.paths, !paths.isEmpty else { return false }
+            objects = paths.map { URL(fileURLWithPath: $0) as NSURL }
         }
-        ClipboardMonitor.shared.ownChange = pb.changeCount
-        ClipStore.shared.touch(item.id)
+        // Prepare the selected item before touching the current clipboard.
+        // Missing images must not erase the user's last copy.
+        pb.clearContents()
+        guard pb.writeObjects(objects) else { return false }
+        if pb.name == NSPasteboard.general.name {
+            ClipboardMonitor.shared.ownChange = pb.changeCount
+            ClipStore.shared.touch(item.id)
+        }
+        return true
     }
 
     /// Synthesizes ⌘V in the frontmost app; needs Accessibility access.

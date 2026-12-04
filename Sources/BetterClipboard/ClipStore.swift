@@ -13,6 +13,7 @@ struct ClipItem: Codable {
     var date: Date
     var pinned = false
     var app: String?
+    var sourceDevice: String?
     var width: Int?
     var height: Int?
 }
@@ -77,6 +78,12 @@ final class ClipStore {
 
     func contains(hash: String) -> Bool { items.contains { $0.hash == hash } }
 
+    func storedImageFile(hash: String) -> String? {
+        guard let item = items.first(where: { $0.hash == hash }), let file = item.imageFile,
+              FileManager.default.fileExists(atPath: imagesDir.appendingPathComponent(file).path) else { return nil }
+        return file
+    }
+
     func writeImage(_ png: Data) -> String? {
         let name = UUID().uuidString + ".png"
         do {
@@ -93,8 +100,18 @@ final class ClipStore {
             var it = items.remove(at: i)
             it.date = Date()
             if let app = new.app { it.app = app }
+            // A later local copy must not erase the origin of a received item.
+            if let source = new.sourceDevice { it.sourceDevice = source }
+            if let file = new.imageFile {
+                let oldExists = it.imageFile.map { FileManager.default.fileExists(atPath: imagesDir.appendingPathComponent($0).path) } ?? false
+                if !oldExists {
+                    it.imageFile = file
+                    it.width = new.width ?? it.width; it.height = new.height ?? it.height
+                } else if file != it.imageFile {
+                    try? FileManager.default.removeItem(at: imagesDir.appendingPathComponent(file))
+                }
+            }
             items.insert(it, at: 0)
-            if let f = new.imageFile { try? FileManager.default.removeItem(at: imagesDir.appendingPathComponent(f)) }
         } else {
             items.insert(new, at: 0)
         }

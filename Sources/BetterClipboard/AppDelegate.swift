@@ -4,6 +4,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private let history = HistoryController()
     private var settings: SettingsController?
+    private var lan: LanWindow?
+    private lazy var sharing = SharingController()
+    private var permissions: PermissionsController?
+    private var servicesStarted = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Settings.shared.applyLoginDefaultOnce()
@@ -12,21 +16,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerHotKey()
         history.onPick = { [weak self] in self?.pick($0) }
         history.onEdit = { [weak self] in self?.edit($0) }
-        ClipboardMonitor.shared.start()
+        sharing.onAdvanced = { [weak self] in self?.openLan() }
+        history.sendTargets = { [weak self] in
+            guard let self else { return [] }
+            var targets = self.sharing.destinations
+            if let name = self.lan?.connectedDeviceName { targets.append(SharingDestination(id: "legacy", name: name)) }
+            return targets
+        }
+        history.onSend = { [weak self] item, id in
+            if id == "legacy" { self?.lan?.sendItem(item) } else { self?.sharing.send(item, to: id) }
+        }
+        ClipboardMonitor.shared.onLocalCapture = { [weak self] kind, data in self?.sharing.sendLocal(kind: kind, data: data) }
+        let isTest = ProcessInfo.processInfo.environment["BC_TEST_MODE"] == "1"
+        let permissionPreview = isTest && ProcessInfo.processInfo.environment["BC_TEST_PERMISSION_UI"] == "1"
+        if !permissionPreview && (isTest || !Settings.shared.needsPermissionsSetup) { startServices() }
         ClipStore.shared.purgeOld()
         Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in ClipStore.shared.purgeOld() }
         NotificationCenter.default.addObserver(forName: Settings.changed, object: nil, queue: .main) { [weak self] _ in
             self?.setupMainMenu()
             self?.rebuildStatusMenu()
             self?.registerHotKey()
+            if self?.servicesStarted == true { self?.sharing.applySettings() }
         }
-        if Settings.shared.autoPaste && !AXIsProcessTrusted() { Paster.requestAccessibility() }
+        if isTest {
+            DispatchQueue.main.async {
+                if ProcessInfo.processInfo.environment["BC_TEST_PERMISSION_UI"] == "1" { self.openPermissions() }
+                else if ProcessInfo.processInfo.environment["BC_TEST_SHARING"] == "1" { self.openSharing() }
+                else { self.openLan() }
+            }
+        } else if Settings.shared.needsPermissionsSetup {
+            DispatchQueue.main.async { self.openPermissions() }
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--demo-render"), i + 1 < CommandLine.arguments.count {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.renderDemo(to: CommandLine.arguments[i + 1]) }
         }
     }
 
+    private func startServices() {
+        guard !servicesStarted else { return }
+        servicesStarted = true
+        ClipboardMonitor.shared.start()
+        sharing.startIfEnabled()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        lan?.stop()
+        sharing.stop()
         ClipStore.shared.saveNow()
     }
 
@@ -54,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(tr(Settings.shared.paused ? "menu.resume" : "menu.pause"), #selector(togglePause))
         add(tr("menu.clear"), #selector(clearHistory))
         menu.addItem(.separator())
+        add("Общий буфер…", #selector(openSharing))
+        add("Разрешения…", #selector(openPermissions))
         add(tr("menu.settings"), #selector(openSettings), ",")
         add(tr("menu.about"), #selector(showAbout))
         menu.addItem(.separator())
@@ -63,9 +100,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                             accessibilityDescription: "Better Clipboard")
     }
 
+    @objc private func openLan() {
+        if lan == nil { lan = LanWindow() }
+        lan?.showWindow(nil)
+        lan?.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    @objc private func openSharing() {
+        guard servicesStarted else { openPermissions(); return }
+        sharing.showWindow(nil)
+    }
+
+    @objc private func openPermissions() {
+        if permissions == nil {
+            permissions = PermissionsController(nativeRequests: ProcessInfo.processInfo.environment["BC_TEST_MODE"] != "1")
+            permissions?.onDone = { [weak self] in
+                if ProcessInfo.processInfo.environment["BC_TEST_PERMISSION_UI"] != "1" { self?.startServices() }
+            }
+            permissions?.onNetworkAllowed = { [weak self] in self?.sharing.refreshNetworkPermission() }
+        }
+        permissions?.showWindow(nil)
+    }
+
     /// An accessory app has no visible menu bar, but key equivalents (⌘C, ⌘V, ⌘A) in text fields need these items.
     private func setupMainMenu() {
         let main = NSMenu()
+        let application = NSMenuItem()
+        let appMenu = NSMenu()
+        let show = NSMenuItem(title: tr("menu.show"), action: #selector(showHistory), keyEquivalent: "")
+        show.target = self
+        appMenu.addItem(show)
+        let devices = NSMenuItem(title: "Общий буфер…", action: #selector(openSharing), keyEquivalent: "")
+        devices.target = self
+        appMenu.addItem(devices)
+        let access = NSMenuItem(title: "Разрешения…", action: #selector(openPermissions), keyEquivalent: "")
+        access.target = self; appMenu.addItem(access)
+        let preferences = NSMenuItem(title: tr("menu.settings"), action: #selector(openSettings), keyEquivalent: ",")
+        preferences.target = self
+        appMenu.addItem(preferences)
+        appMenu.addItem(.separator())
+        let quit = NSMenuItem(title: tr("menu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.target = NSApp
+        appMenu.addItem(quit)
+        application.submenu = appMenu
+        main.addItem(application)
         let top = NSMenuItem()
         let m = NSMenu(title: tr("menu.edit"))
         m.addItem(NSMenuItem(title: tr("menu.cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
@@ -82,7 +161,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func togglePause() { Settings.shared.paused.toggle() }
 
     @objc private func openSettings() {
-        if settings == nil { settings = SettingsController() }
+        if settings == nil {
+            settings = SettingsController()
+            settings?.onSharing = { [weak self] in self?.openSharing() }
+            settings?.onPermissions = { [weak self] in self?.openPermissions() }
+        }
         settings?.show()
     }
 
@@ -124,12 +207,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: pasting
 
     private func pick(_ item: ClipItem) {
-        Paster.write(item)
+        guard Paster.write(item) else { NSSound.beep(); return }
         guard Settings.shared.autoPaste else { return }
         if AXIsProcessTrusted() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { Paster.sendPaste() }
-        } else {
-            Paster.requestAccessibility()
         }
     }
 
