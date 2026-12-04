@@ -25,30 +25,47 @@ if (!$Compiler -or !(Test-Path -LiteralPath $Compiler -PathType Leaf)) {
 & (Join-Path $PSScriptRoot 'build.ps1') -Version $Version
 if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
 $dist = Join-Path $PSScriptRoot 'dist'
-$screenshotRepo = 'chop0r/better-screenshot'
-$screenshotTag = 'alpha-windows-0.1.11'
-$screenshotAsset = 'Better-Tools-Windows-alpha-0.1.11.zip'
+$screenshotRevision = 'c055f6ac31ca50ede3f988c2e4d3a7fe18f41040'
+$screenshotHash = 'FA916C0E2533760A1032244BC763FA56CD8471951607019E8690EF9544478820'
+$screenshotVersion = '0.6.1-beta.1'
+$sourceName = "better-screenshot-$screenshotRevision"
 if (!$ScreenshotArchive) {
-    $ScreenshotArchive = Join-Path $dist $screenshotAsset
-    if (!(Test-Path -LiteralPath $ScreenshotArchive)) {
-        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$screenshotRepo/releases/download/$screenshotTag/$screenshotAsset" -OutFile $ScreenshotArchive
+    $ScreenshotArchive = Join-Path $dist "$sourceName.zip"
+    if (!(Test-Path -LiteralPath $ScreenshotArchive -PathType Leaf)) {
+        $download = "$ScreenshotArchive.$([Guid]::NewGuid().ToString('N')).download"
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/chop0r/better-screenshot/archive/$screenshotRevision.zip" -OutFile $download
+            if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $screenshotHash) {
+                throw 'Better Screenshot source archive checksum mismatch.'
+            }
+            Move-Item -LiteralPath $download -Destination $ScreenshotArchive
+        } finally {
+            if (Test-Path -LiteralPath $download) { Remove-Item -LiteralPath $download }
+        }
     }
 }
-if ((Get-FileHash -LiteralPath $ScreenshotArchive -Algorithm SHA256).Hash -ne 'F25E4645736A7E06299FF2CA5C1749B60628EBFB6A63291AC51C939CA701F451') {
-    throw 'Better Screenshot archive checksum mismatch.'
+if ((Get-FileHash -LiteralPath $ScreenshotArchive -Algorithm SHA256).Hash -ne $screenshotHash) {
+    throw 'Better Screenshot source archive checksum mismatch.'
 }
+
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $ScreenshotArchive).Path)
-$editor = Join-Path $dist 'BetterScreenshot.exe'
+$source = New-Item -ItemType Directory -Path (Join-Path $dist ("screenshot-build-" + [Guid]::NewGuid().ToString('N')))
 try {
-    $entry = $zip.GetEntry('BetterScreenshot.exe')
-    if (!$entry) { throw 'BetterScreenshot.exe missing from the release archive.' }
-    [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $editor, $true)
+    [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $ScreenshotArchive).Path, $source.FullName)
+    $windows = Join-Path $source.FullName "$sourceName\windows"
+    & (Join-Path $windows 'build.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'Better Screenshot build failed.' }
+    $editor = Get-Item -LiteralPath (Join-Path $windows 'dist\BetterScreenshot.exe')
+    if ($editor.VersionInfo.ProductVersion -ne $screenshotVersion) {
+        throw 'Incorrect Better Screenshot product version.'
+    }
+    Copy-Item -LiteralPath $editor.FullName -Destination (Join-Path $dist 'BetterScreenshot.exe') -Force
 } finally {
-    $zip.Dispose()
-}
-if ((Get-FileHash -LiteralPath $editor -Algorithm SHA256).Hash -ne 'D0F0A766B05758B4D4835E5117EF7B3AE141DA6DF2BBAB33B63E7CC25629F5C2') {
-    throw 'BetterScreenshot.exe checksum mismatch.'
+    $distRoot = (Get-Item -LiteralPath $dist).FullName
+    if ($source.Parent.FullName -ne $distRoot -or $source.Name -notmatch '^screenshot-build-[0-9a-f]{32}$') {
+        throw 'Unexpected Better Screenshot build directory.'
+    }
+    Remove-Item -LiteralPath $source.FullName -Force -Recurse
 }
 & $Compiler "/DAppVersion=$Version" "/DAppFileVersion=$($Version.Split('-')[0]).0" "/O$dist" (Join-Path $PSScriptRoot 'BetterClipboard.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup build failed.' }

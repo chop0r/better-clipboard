@@ -11,6 +11,6 @@ The EXE in windows/dist installs for the Windows user. It registers Better Clipb
 
 To update, quit Better Clipboard and run the next setup. The AppId stays stable and Setup remembers the install location. When moving from a portable build, close that build first. The ordinary Windows application remains unsigned unless signed separately for distribution.
 
-The optional **Install Better Screenshot** checkbox starts unchecked. Setup bundles the official Windows Better Screenshot alpha 0.1.11 and its MIT notice. The build downloads the pinned release archive and checks the SHA-256 of both the archive and the extracted executable. To build offline, pass the same archive with -ScreenshotArchive.
+The optional **Install Better Screenshot** checkbox starts unchecked. Setup bundles Better Screenshot 0.6.1-beta.1 and its MIT notice. The build verifies the SHA-256 of the pinned upstream source archive and runs the upstream Windows build and self-test. To build offline, pass the same source archive with -ScreenshotArchive.
 
 If selected, Setup places Better Screenshot in the current user's Programs directory and adds a Start menu shortcut. It preserves any executable already at that location. Uninstalling Better Clipboard leaves Better Screenshot, its shortcut, and its MIT notice in place.
