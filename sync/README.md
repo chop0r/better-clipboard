@@ -1,3 +1,5 @@
+For user-facing pairing steps and current screenshots see [PAIRING.md](../docs/PAIRING.md).
+
 # Better Clipboard 0.4 — LAN exchange
 
 0.4 beta supports saved trusted devices and LAN text/PNG exchange. The legacy one-use invitation dialog remains under Advanced connection. It is an optional troubleshooting path, not the normal pairing flow.
@@ -21,7 +23,7 @@ limits. The public beta release notes document the remaining live cross-platform
 ## Build
 
 - Windows: Windows PowerShell, .NET Framework and Go 1.26 or newer. Run the existing windows/build.ps1. The output folder contains BetterClipboard.exe and BetterClipboardLink.exe. Both files need to stay together. BETTER_CLIPBOARD_GO can point to a local Go installation.
-- macOS: Xcode command line tools and Go 1.26 or newer. Run build.sh for a native app or package.sh 0.4.0-beta.1 for a universal PKG installer inside a DMG. The helper is included and signed with the app.
+- macOS: Xcode command line tools and Go 1.26 or newer. Run build.sh for a native app or package.sh 0.4.0-beta.3 for a universal native installer inside a DMG. The helper is included and signed with the app.
 
 ## macOS regression checks
 

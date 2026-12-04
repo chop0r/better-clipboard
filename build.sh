@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 VERSION="$(cat VERSION)"
-BUNDLE_VERSION="${VERSION%%-*}"
+source ./tools/macos-version.sh "$VERSION"
 command -v go >/dev/null || { echo "Go is needed to build BetterClipboardLink." >&2; exit 1; }
 swift build -c release
 APP="Better Clipboard.app"
@@ -18,7 +18,7 @@ cat > "$APP/Contents/Info.plist" <<PL
 <key>CFBundleName</key><string>Better Clipboard</string><key>CFBundleDisplayName</key><string>Better Clipboard</string>
 <key>CFBundleExecutable</key><string>BetterClipboard</string>
 <key>CFBundleIdentifier</key><string>com.chopor.betterclipboard</string>
-<key>CFBundleVersion</key><string>$BUNDLE_VERSION</string>
+<key>CFBundleVersion</key><string>$BUILD_VERSION</string>
 <key>CFBundleShortVersionString</key><string>$BUNDLE_VERSION</string>
 <key>BCReleaseVersion</key><string>$VERSION</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
