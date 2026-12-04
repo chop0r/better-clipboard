@@ -60,6 +60,9 @@ Name: "{userprograms}\Better Screenshot (Better Tools)"; Filename: "{localappdat
 Name: "{group}\{#InstallerAppName}"; Filename: "{app}\BetterClipboard.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\{#InstallerAppName}"; Filename: "{app}\BetterClipboard.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
+[Run]
+Filename: "{app}\BetterClipboard.exe"; Description: "{cm:LaunchProgram,Better Clipboard}"; Flags: postinstall skipifsilent runasoriginaluser unchecked
+
 [Code]
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var

@@ -49,7 +49,7 @@ internal sealed class History : Form {
     static readonly string[] MacSounds={"Pop","Tink","Glass","Ping","Bottle","Morse","Purr","Frog","Hero","Funk"};
     readonly System.Media.SoundPlayer fallbackChime=new System.Media.SoundPlayer(CreateCopyChime());
     System.Media.SoundPlayer importedChime;
-    readonly Font badgeFont=new Font("Segoe UI",15,FontStyle.Bold);
+    readonly Font badgeFont=new Font("Segoe UI",13,FontStyle.Bold);
     bool quickKeys,pointerDown;
     bool bottomStrip;
     bool pinnedOnly;
@@ -65,6 +65,8 @@ internal sealed class History : Form {
     readonly NotifyIcon tray=new NotifyIcon();
     readonly string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Better Clipboard");
     readonly Shortcut shortcut;
+    bool WindowsHeld{get{return shortcut!=null&&shortcut.WindowsDown;}}
+    bool HistoryHasFocus{get{return Visible&&ContainsFocus;}}
     IntPtr target;
     uint ownSequence,observedSequence;
     int alternative=SettingsWindow.Read("Clipboard","Alternative",0,3);
@@ -145,12 +147,12 @@ internal sealed class History : Form {
         rowMenu.Items.Add(Ui.Label("Pin / unpin"),null,(s,e)=>Pin());
         rowMenu.Items.Add(Ui.Label("Delete"),null,(s,e)=>DeleteSelected());
         list.ContextMenuStrip=rowMenu;
-        panelTimer.Tick+=(sender,e)=>UpdatePanelInput(Native.Down(0x5B)||Native.Down(0x5C),
+        panelTimer.Tick+=(sender,e)=>UpdatePanelInput(WindowsHeld,
             Native.Down(0x01)||Native.Down(0x02)||Native.Down(0x04),Cursor.Position,rowMenu.Visible||sourceFilter.DroppedDown);
         VisibleChanged+=(sender,e)=>{
             if(Visible){
                 pointerDown=Native.Down(0x01)||Native.Down(0x02)||Native.Down(0x04);
-                SetQuickKeys(Native.Down(0x5B)||Native.Down(0x5C));panelTimer.Start();
+                SetQuickKeys(WindowsHeld&&HistoryHasFocus);panelTimer.Start();
             }else{panelTimer.Stop();SetQuickKeys(false);}
         };
         Deactivate+=(sender,e)=>{
@@ -206,8 +208,8 @@ internal sealed class History : Form {
         if(!Native.AddClipboardFormatListener(handle)) throw new InvalidOperationException("Clipboard listener failed.");
         shortcut=new Shortcut(this,Matches,(key)=>{
             if(key=='V') {if(Visible) Hide();else OpenPanel();}
-            else if(Visible && key-'1'<list.Items.Count) Paste(list.Items[key-'1'] as Clip);
-        });
+            else if(HistoryHasFocus && key-'1'<list.Items.Count) Paste(list.Items[key-'1'] as Clip);
+        },()=>HistoryHasFocus);
         if(!shortcut.Installed) tray.ShowBalloonTip(5000,"Better Clipboard",Ui.Label("Hotkeys unavailable. Open history from the tray."),ToolTipIcon.Warning);
     }
     async void OfferFirstPermissions(){
@@ -322,7 +324,7 @@ internal sealed class History : Form {
         }
     }
     void UpdatePanelInput(bool win,bool down,Point pointer,bool menuVisible){
-        SetQuickKeys(win);
+        SetQuickKeys(win&&HistoryHasFocus);
         if(down&&!pointerDown&&!Bounds.Contains(pointer)&&!menuVisible)Hide();
         pointerDown=down;
     }
@@ -332,12 +334,12 @@ internal sealed class History : Form {
         list.Invalidate();strip.Invalidate(true);
     }
     void DrawQuickNumber(Graphics g,Rectangle bounds,int number,bool selected){
-        var color=selected?Color.White:PanelInk;
+        var color=selected?Color.White:(light?Color.FromArgb(85,89,97):Color.FromArgb(216,218,222));
         if(quickKeys){
             using(var path=Round(bounds,8))
-            using(var fill=new SolidBrush(selected?Color.FromArgb(44,255,255,255):Color.FromArgb(0,104,219)))
+            using(var fill=new SolidBrush(selected?Color.FromArgb(55,255,255,255):(light?Color.FromArgb(205,219,239):Color.FromArgb(127,140,159))))
                 g.FillPath(fill,path);
-            color=Color.White;
+            color=selected||!light?Color.White:Color.FromArgb(29,55,89);
         }
         TextRenderer.DrawText(g,number.ToString(),quickKeys?badgeFont:Font,bounds,color,
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
@@ -452,7 +454,7 @@ internal sealed class History : Form {
         using(var border=new Pen(selected?SelectedColor:Color.FromArgb(108,108,108),selected?2:1)){
             g.FillPath(fill,path);g.DrawPath(border,path);
         }
-        if(index<9)DrawQuickNumber(g,new Rectangle(8,8,46,26),index+1,selected);
+        if(index<9)DrawQuickNumber(g,new Rectangle(9,8,26,24),index+1,selected);
         Bitmap thumb;
         if(previews.TryGetValue(item,out thumb)){
             var box=new Rectangle(20,40,160,100);
@@ -494,7 +496,7 @@ internal sealed class History : Form {
         using(var fill=new SolidBrush(Surface))e.Graphics.FillRectangle(fill,r);
         if(selected)using(var path=Round(new Rectangle(r.X,r.Y+1,r.Width,r.Height-2),9))
             using(var fill=new SolidBrush(SelectedColor))e.Graphics.FillPath(fill,path);
-        var badge=new Rectangle(r.X+18,r.Y+(r.Height-26)/2,48,26);
+        var badge=new Rectangle(r.X+28,r.Y+(r.Height-24)/2,26,24);
         if(e.Index<9)DrawQuickNumber(e.Graphics,badge,e.Index+1,selected);
         var preview=new Rectangle(r.X+71,r.Y+(r.Height-(item.Kind==1?59:25))/2,item.Kind==1?87:26,item.Kind==1?59:25);
         Bitmap thumbnail;
@@ -536,7 +538,7 @@ internal sealed class History : Form {
         bool ctrl=Native.Down(0x11), alt=Native.Down(0x12), shift=Native.Down(0x10);
         if(key=='V') return (replace && win && !ctrl && !alt && !shift)||
             (!win && SettingsWindow.MatchesAlternative(alternative,ctrl,alt,shift));
-        return Visible && win && !ctrl && !alt && !shift && key>='1' && key<='9';
+        return HistoryHasFocus && win && !ctrl && !alt && !shift && key>='1' && key<='9';
     }
     void OpenPanel() {
         if(Visible){Activate();return;}
@@ -719,7 +721,7 @@ internal sealed class History : Form {
         var timer=new System.Windows.Forms.Timer{Interval=45};
         int waits=0;
         timer.Tick+=(s,e)=>{
-            if(++waits<25 && (Native.Down(0x5B)||Native.Down(0x5C)||Native.Down(0x11)||Native.Down(0x12)||Native.Down(0x10)))return;
+            if(++waits<25 && (WindowsHeld||Native.Down(0x11)||Native.Down(0x12)||Native.Down(0x10)))return;
             timer.Stop();timer.Dispose();
             if(waits>=25 || Native.GetForegroundWindow()!=target)return;
             Native.keybd_event(0x11,0,0,UIntPtr.Zero);
