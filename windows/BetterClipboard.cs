@@ -10,7 +10,6 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly:System.Reflection.AssemblyVersion("0.4.0.0")]
 
 internal sealed class Clip {
     internal byte Kind;
