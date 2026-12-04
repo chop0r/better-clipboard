@@ -1,22 +1,29 @@
 # Better Clipboard
 
-Free, open-source clipboard history for macOS with search, pins, image previews, and quick paste.
+Free, open-source clipboard history for **macOS and Windows**, with an optional shared clipboard over your local network. **0.4.0-beta.1** adds trusted devices, text/PNG exchange and native installers.
 
 **English** | [Русский](#русская-версия)
 
 ![Clipboard history](docs/screenshots/panel.png)
 
+Bottom position (a strip of cards):
+
 ![Bottom strip](docs/screenshots/strip.png)
 
-<a id="macos-screenshots"></a>
-<details>
-<summary>More macOS screenshots · Ещё скриншоты macOS</summary>
+## New in 0.4 beta
 
-| Search · Поиск | Edited screenshot in history · Снимок после правки | Settings · Настройки |
-| --- | --- | --- |
-| <img src="docs/screenshots/macos-history-search.png" width="155" alt="Search results in Better Clipboard"> | <img src="docs/screenshots/macos-screenshot-history.png" width="155" alt="Original and edited screenshots in clipboard history"> | <img src="docs/screenshots/macos-settings.png" width="340" alt="Better Clipboard settings"> |
+- Pair nearby devices once: compare the code and confirm on **both** screens. Saved public-key trust lets them reconnect when addresses change; no cloud account is required.
+- **Offline** closes networking. **Manual** sends a selected history item with right-click → Send to… → device. **Online** automatically shares newly copied text and PNG with connected trusted devices.
+- Filter received history by device name, together with search and pinned items. A first-launch wizard guides the required permissions.
+- Text and PNG only for network exchange; local file history remains local. Devices need a reachable local network and suitable firewall permissions; VPN networks may restrict discovery or connections.
 
-</details>
+### New macOS screens
+
+Native app screens with demonstration history; no personal clipboard content or real pairing codes are shown. The device-source filter is separate from search, in both history layouts.
+
+<img src="docs/screenshots/beta-history.png" alt="History with device-source filter" width="340">
+
+![Bottom history with device-source filter](docs/screenshots/beta-strip.png)
 
 ## Features
 
@@ -34,12 +41,13 @@ Free, open-source clipboard history for macOS with search, pins, image previews,
 
 ## Install
 
-1. Download `Better-Clipboard-*.dmg` from [Releases](../../releases) and drag the app into Applications. Requires macOS 15 or newer; Apple Silicon and Intel.
-2. The app is not signed with an Apple Developer certificate, so on first launch: right-click → **Open**. If macOS says the app is damaged:
-   ```bash
-   xattr -dr com.apple.quarantine "/Applications/Better Clipboard.app"
-   ```
-3. To paste automatically after choosing an item, allow the app in System Settings → Privacy & Security → **Accessibility**. Without it the item is only put on the clipboard and you press ⌘V yourself (or turn automatic pasting off in Settings).
+1. Download **Better-Clipboard-0.4.0-beta.1-macOS.dmg** or **Better-Clipboard-0.4.0-beta.1-Windows-Setup.exe** from [the beta release](https://github.com/chop0r/better-clipboard/releases/tag/v0.4.0-beta.1).
+2. **macOS15+ (Apple Silicon / Intel):** open the DMG, then its `.pkg`. The standard macOS Installer installs into Applications. Launch Better Clipboard there and follow its permissions wizard.
+3. **Windows11:** run Setup.exe. It installs per user, creates a Start menu entry and supports removal through Installed apps. Follow the LAN permission wizard if sharing is needed; local history works without network access.
+
+These beta installers are not Developer ID/Authenticode signed or notarized. The operating system may ask you to review the publisher. No security settings are changed automatically. History, preferences and paired-device keys are preserved across installer updates/uninstall; removing the app does not erase your history.
+
+For a clean switch from older portable copies, quit them and remove their old autostart entry before installing. Do not run two copies against the same history directory. This is a beta: independent Mac/Windows transfer, normal paste and reconnect acceptance is still incomplete; do not rely on automatic sharing for critical content.
 
 The app lives in the menu bar (clipboard icon) and has no Dock icon.
 
@@ -47,15 +55,15 @@ The app lives in the menu bar (clipboard icon) and has no Dock icon.
 
 - Better Screenshot is a separate free app. If it is not installed, the pencil offers its download page or opens the image in your default app.
 - Only **plain text** is kept for text items (formatting is not preserved).
-- **Universal Clipboard:** what you copy on an iPhone / iPad (same Apple ID, Handoff on) appears on the Mac's clipboard, and Better Clipboard records it like any other copy. The history itself is **not** synced between devices; it only contains what passed through this Mac's clipboard. Large images from the iPhone may take a few seconds to arrive.
+- **Universal Clipboard:** what you copy on an iPhone / iPad (same Apple ID, Handoff on) appears on the Mac's clipboard, and Better Clipboard records it like any other copy. The full existing history is **not** synced between devices; it only contains what passed through this Mac's clipboard. Large images from the iPhone may take a few seconds to arrive.
 
 ## Build from source
 
-Needs Swift 5.9+ (Command Line Tools are enough).
+macOS: Swift 5.9+ (Command Line Tools) and Go1.26+. Windows: see [Windows build and installer instructions](windows/README.md).
 
 ```bash
 ./build.sh              # builds "Better Clipboard.app"
-./package.sh 0.1.0      # universal .dmg installer in dist/
+./package.sh 0.4.0-beta.1      # universal .dmg installer in dist/
 ```
 
 ## Links
@@ -90,9 +98,9 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 
 ![Лента снизу](docs/screenshots/strip.png)
 
-Бесплатная история буфера для macOS с поиском, закреплением, миниатюрами и быстрой вставкой.
+История буфера обмена для **macOS и Windows**. В **0.4.0-beta.1** добавлены связывание устройств, общий буфер текста/PNG по локальной сети и полноценные установщики. Бесплатно и с открытым кодом.
 
-[Ещё скриншоты macOS](#macos-screenshots)
+Свяжите устройства один раз: сравните код и подтвердите **на обоих экранах**. «Офлайн» отключает сеть; «Принудительно» — отправка выбранной записи через ПКМ → «Отправить на…»; «Онлайн» — автоматический обмен новым текстом и PNG. Полученное можно отфильтровать по имени устройства. Передача файлов и папок по сети пока не поддерживается. Новые экраны показаны выше с демонстрационной историей.
 
 ## Возможности
 
@@ -110,12 +118,13 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 
 ## Установка
 
-1. Скачайте `Better-Clipboard-*.dmg` в [Releases](../../releases) и перетащите приложение в «Программы». Нужна macOS 15 или новее; Apple Silicon и Intel.
-2. Приложение не подписано сертификатом Apple Developer, поэтому при первом запуске: правая кнопка → **Открыть**. Если macOS пишет, что приложение повреждено:
-   ```bash
-   xattr -dr com.apple.quarantine "/Applications/Better Clipboard.app"
-   ```
-3. Чтобы вставка происходила автоматически после выбора, разрешите приложение в Системные настройки → Конфиденциальность и безопасность → **Универсальный доступ**. Без этого элемент только кладётся в буфер, а ⌘V нужно нажать самому (или выключите автовставку в настройках).
+1. Скачайте **macOS.dmg** или **Windows-Setup.exe** из [общего beta-релиза](https://github.com/chop0r/better-clipboard/releases/tag/v0.4.0-beta.1).
+2. На Mac откройте DMG и пакет `.pkg` внутри. Он устанавливает приложение в «Программы». Нужна macOS15+; Apple Silicon и Intel. При первом запуске мастер поможет с разрешениями.
+3. На Windows11 запустите Setup.exe. Приложение устанавливается для текущего пользователя, появляется в меню «Пуск» и удаляется через «Установленные приложения». Для обмена разрешите локальную сеть в мастере; без неё локальная история работает.
+
+Beta-установщики пока без сертификатов Apple/Microsoft и нотариализации. Системные подтверждения остаются за пользователем. История, настройки и доверенные устройства при обновлении/удалении сохраняются. Старую portable-копию сначала закройте и уберите из автозапуска; не запускайте две копии с общей папкой истории.
+
+Полная независимая проверка Mac ↔ Windows (передача, штатная вставка, переподключение) ещё не завершена. Для обмена нужна доступная локальная сеть; VPN и правила брандмауэра могут мешать обнаружению или соединению.
 
 Приложение живёт в строке меню (значок буфера) и не показывается в Dock.
 
@@ -123,15 +132,15 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 
 - Better Screenshot — отдельное бесплатное приложение. Если его нет, карандаш предложит страницу загрузки или откроет изображение в программе по умолчанию.
 - Для текста сохраняется только **простой текст** (форматирование не сохраняется).
-- **Универсальный буфер:** то, что вы скопировали на iPhone / iPad (тот же Apple ID, включён Handoff), появляется в буфере Mac, и Better Clipboard записывает это как обычное копирование. Сама история между устройствами **не синхронизируется**: в ней только то, что прошло через буфер этого Mac. Большие изображения с iPhone могут идти несколько секунд.
+- **Универсальный буфер:** то, что вы скопировали на iPhone / iPad (тот же Apple ID, включён Handoff), появляется в буфере Mac, и Better Clipboard записывает это как обычное копирование. Старая история целиком между устройствами **не синхронизируется**: в ней только то, что прошло через буфер этого Mac. Большие изображения с iPhone могут идти несколько секунд.
 
 ## Сборка из исходников
 
-Нужен Swift 5.9+ (достаточно Command Line Tools).
+Нужны Swift5.9+ (Command Line Tools) и Go1.26+. Windows: [сборка и установщик](windows/README.md).
 
 ```bash
 ./build.sh              # собирает "Better Clipboard.app"
-./package.sh 0.1.0      # универсальный .dmg в dist/
+./package.sh 0.4.0-beta.1      # универсальный .dmg в dist/
 ```
 
 ## Ссылки

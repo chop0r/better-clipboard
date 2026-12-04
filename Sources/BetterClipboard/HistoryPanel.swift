@@ -4,6 +4,7 @@ import AppKit
 final class KeyPanel: NSPanel {
     var onCommand: ((String) -> Bool)?
     var onHide: (() -> Void)?
+    var trackingSourceMenu = false
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -16,7 +17,7 @@ final class KeyPanel: NSPanel {
 
     override func resignKey() {
         super.resignKey()
-        hide()
+        if !trackingSourceMenu { hide() }
     }
 
     override func cancelOperation(_ sender: Any?) { hide() }
@@ -25,6 +26,15 @@ final class KeyPanel: NSPanel {
         guard isVisible else { return }
         orderOut(nil)
         onHide?()
+    }
+}
+
+private final class SourceMenuTracker: NSObject, NSMenuDelegate {
+    weak var panel: KeyPanel?
+    func menuWillOpen(_ menu: NSMenu) { panel?.trackingSourceMenu = true }
+    func menuDidClose(_ menu: NSMenu) {
+        panel?.trackingSourceMenu = false
+        if panel?.isVisible == true { panel?.makeKey() }
     }
 }
 
@@ -190,7 +200,7 @@ final class ClipRow: NSTableCellView {
             if paths.count > 1 { detail.append(String(format: tr("row.files"), paths.count)) }
             icon.image = paths.first.map { NSWorkspace.shared.icon(forFile: $0) }
         }
-        if let app = item.app { detail.append(app) }
+        if let origin = item.sourceDevice ?? item.app { detail.append(origin) }
         detail.append(Self.relative.localizedString(for: item.date, relativeTo: Date()))
         sub.stringValue = detail.joined(separator: " · ")
         iconW.constant = big ? 88 : 28
@@ -217,6 +227,8 @@ final class ClipRow: NSTableCellView {
 final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSMenuDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var onPick: ((ClipItem) -> Void)?
     var onEdit: ((ClipItem) -> Void)?
+    var sendTargets: (() -> [SharingDestination])?
+    var onSend: ((ClipItem, String) -> Void)?
     private(set) var rows: [ClipItem] = []
 
     private let panel: KeyPanel
@@ -226,8 +238,10 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let stripScroll = HorizontalScrollView()
     private let collectionMenu = NSMenu()
     private var stripMode = false
-    private var searchWidth: NSLayoutConstraint!
+
     private let search = NSSearchField()
+    private let sources = NSPopUpButton()
+    private let sourceMenuTracker = SourceMenuTracker()
     private let tabs = NSSegmentedControl(labels: ["", ""], trackingMode: .selectOne, target: nil, action: nil)
     private let empty = NSTextField(labelWithString: "")
     private let hint = NSTextField(wrappingLabelWithString: "")
@@ -327,21 +341,42 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         hint.alignment = .center
         hint.maximumNumberOfLines = 3
 
-        let top = NSStackView(views: [tabs, search])
+        sources.target = self
+        sourceMenuTracker.panel = panel
+        sources.menu?.delegate = sourceMenuTracker
+        sources.action = #selector(tabChanged)
+        sources.addItem(withTitle: tr("lan.allSources"))
+        sources.lineBreakMode = .byTruncatingTail
+        sources.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        sources.setAccessibilityLabel(tr("lan.allSources"))
+        sources.isHidden = true
+        let primary = NSStackView(views: [tabs, search])
+        primary.spacing = 8
+        primary.alignment = .centerY
+        primary.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        search.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let top = NSStackView()
+        top.addArrangedSubview(primary)
+        top.addArrangedSubview(sources)
+        top.orientation = .vertical
+        top.alignment = .leading
         top.spacing = 8
         for v in [top, scroll, stripScroll, empty, hint] {
             v.translatesAutoresizingMaskIntoConstraints = false
             effect.addSubview(v)
         }
-        searchWidth = search.widthAnchor.constraint(equalToConstant: 158)
+
         NSLayoutConstraint.activate([
-            searchWidth,
+            search.widthAnchor.constraint(greaterThanOrEqualToConstant: 96),
+            primary.widthAnchor.constraint(equalTo: top.widthAnchor),
+            sources.widthAnchor.constraint(equalTo: top.widthAnchor),
             stripScroll.topAnchor.constraint(equalTo: scroll.topAnchor),
             stripScroll.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
             stripScroll.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
             stripScroll.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
             top.topAnchor.constraint(equalTo: effect.topAnchor, constant: 12),
             top.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 12),
+            top.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -12),
             tabs.widthAnchor.constraint(equalToConstant: 150),
             scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 8),
             scroll.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
@@ -370,12 +405,12 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         tabs.selectedSegment = 0
         search.placeholderString = tr("panel.search")
         search.stringValue = ""
-        hint.stringValue = tr("panel.hint")
+        hint.stringValue = tr(Settings.shared.autoPaste && AXIsProcessTrusted() ? "panel.hint" : "panel.hint.copy")
         ClipRow.relative.locale = Locale(identifier: Settings.shared.language)
         stripMode = Settings.shared.panelPosition == "bottom"
         listScroll.isHidden = stripMode
         stripScroll.isHidden = !stripMode
-        searchWidth.constant = stripMode ? 300 : 158
+
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
         panel.setFrame(dockedFrame(on: screen.visibleFrame), display: true)
@@ -395,7 +430,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         case "left":
             return NSRect(x: vf.minX + margin, y: vf.minY + margin, width: 340, height: h)
         case "bottom":
-            return NSRect(x: vf.minX + margin, y: vf.minY + margin, width: vf.width - margin * 2, height: 264)
+            return NSRect(x: vf.minX + margin, y: vf.minY + margin, width: vf.width - margin * 2, height: store.items.contains(where: { $0.sourceDevice != nil }) ? 296 : 264)
         default:
             return NSRect(x: vf.maxX - 340 - margin, y: vf.minY + margin, width: 340, height: h)
         }
@@ -429,6 +464,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     private func matches(_ it: ClipItem, _ q: String) -> Bool {
         if let a = it.app, a.lowercased().contains(q) { return true }
+        if let source = it.sourceDevice, source.lowercased().contains(q) { return true }
         switch it.kind {
         case .text: return (it.text ?? "").lowercased().contains(q)
         case .files: return (it.paths ?? []).contains { ($0 as NSString).lastPathComponent.lowercased().contains(q) }
@@ -437,12 +473,25 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     private func reload(selecting id: UUID? = nil, preservingSelection: Bool = true) {
+        let previousSource = sources.selectedItem?.representedObject as? String
+        let names = Set(store.items.compactMap(\.sourceDevice)).sorted()
+        sources.removeAllItems()
+        sources.addItem(withTitle: tr("lan.allSources"))
+        for name in names {
+            sources.addItem(withTitle: name)
+            sources.lastItem?.representedObject = name
+        }
+        if let previousSource, let index = names.firstIndex(of: previousSource) {
+            sources.selectItem(at: index + 1)
+        }
+        sources.isHidden = names.isEmpty
+        let source = sources.selectedItem?.representedObject as? String
         let q = search.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
         let pinnedOnly = tabs.selectedSegment == 1
         let cur = selectedIndex
         // Reopening starts at the newest copy; updates within an open panel keep the selection.
         let keep = id ?? (preservingSelection && cur >= 0 && cur < rows.count ? rows[cur].id : nil)
-        rows = store.items.filter { (!pinnedOnly || $0.pinned) && (q.isEmpty || matches($0, q)) }
+        rows = store.items.filter { (!pinnedOnly || $0.pinned) && (source == nil || $0.sourceDevice == source) && (q.isEmpty || matches($0, q)) }
         if stripMode { collection.reloadData() } else { table.reloadData() }
         empty.stringValue = rows.isEmpty ? tr(store.items.isEmpty ? "panel.empty" : "panel.nomatch") : ""
         if !rows.isEmpty {
@@ -598,11 +647,34 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         add(tr("ctx.paste"), #selector(ctxPaste(_:)))
         add(tr(it.pinned ? "ctx.unpin" : "ctx.pin"), #selector(ctxPin(_:)))
         if it.kind == .image { add(tr("ctx.edit"), #selector(ctxEdit(_:))) }
+        if it.kind != .files {
+            let sendMenu = NSMenu()
+            let targets = sendTargets?() ?? []
+            sendMenu.autoenablesItems = false
+            for target in targets {
+                let destination = NSMenuItem(title: target.name, action: #selector(ctxSend(_:)), keyEquivalent: "")
+                destination.target = self; destination.tag = r; destination.representedObject = target.id
+                sendMenu.addItem(destination)
+            }
+            if targets.isEmpty {
+                let empty = NSMenuItem(title: tr("lan.noDevice"), action: nil, keyEquivalent: "")
+                empty.isEnabled = false; sendMenu.addItem(empty)
+            }
+            let entry = NSMenuItem(title: tr("lan.sendTo"), action: nil, keyEquivalent: "")
+            entry.submenu = sendMenu
+            menu.addItem(entry)
+        }
         menu.addItem(.separator())
         add(tr("ctx.delete"), #selector(ctxDelete(_:)))
     }
 
     @objc private func ctxPaste(_ m: NSMenuItem) { if m.tag < rows.count { pick(rows[m.tag]) } }
+
+    @objc private func ctxSend(_ m: NSMenuItem) {
+        guard m.tag >= 0, m.tag < rows.count else { return }
+        guard let id = m.representedObject as? String else { return }
+        onSend?(rows[m.tag], id)
+    }
 
     @objc private func ctxPin(_ m: NSMenuItem) {
         guard m.tag < rows.count else { return }

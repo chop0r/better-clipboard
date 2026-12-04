@@ -43,6 +43,9 @@ final class HotKeyRecorder: NSButton {
 }
 
 final class SettingsController: NSWindowController {
+    var onSharing: (() -> Void)?
+    var onPermissions: (() -> Void)?
+    private var sharingMode = NSSegmentedControl()
     private let limits = [50, 100, 200, 500, 1000]
     private var limit = NSPopUpButton()
     private var languages = NSPopUpButton()
@@ -51,7 +54,7 @@ final class SettingsController: NSWindowController {
     private var position = NSPopUpButton()
 
     init() {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 370),
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 490),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         super.init(window: w)
@@ -99,6 +102,10 @@ final class SettingsController: NSWindowController {
         let login = NSButton(checkboxWithTitle: tr("set.login"), target: self, action: #selector(loginChanged(_:)))
         login.state = Settings.shared.launchAtLogin ? .on : .off
 
+        sharingMode = NSSegmentedControl(labels: ["Офлайн", "Принудительно", "Онлайн"], trackingMode: .selectOne, target: self, action: #selector(sharingModeChanged))
+        sharingMode.selectedSegment = ["offline", "manual", "online"].firstIndex(of: Settings.shared.sharingMode) ?? 0
+        let devices = NSButton(title: "Связанные устройства…", target: self, action: #selector(showSharing))
+
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: tr("set.hotkey")), HotKeyRecorder()],
             [NSTextField(labelWithString: tr("set.limit")), limit],
@@ -108,6 +115,9 @@ final class SettingsController: NSWindowController {
             [NSGridCell.emptyContentView, auto],
             [NSTextField(labelWithString: tr("set.sound")), sounds],
             [NSGridCell.emptyContentView, login],
+            [NSTextField(labelWithString: "Общий буфер"), sharingMode],
+            [NSGridCell.emptyContentView, devices],
+            [NSGridCell.emptyContentView, NSButton(title: "Разрешения…", target: self, action: #selector(showPermissions))],
         ])
         grid.rowSpacing = 12
         grid.columnSpacing = 12
@@ -121,6 +131,10 @@ final class SettingsController: NSWindowController {
         ])
         w.contentView = content
     }
+
+    @objc private func sharingModeChanged() { Settings.shared.sharingMode = ["offline", "manual", "online"][max(0, sharingMode.selectedSegment)] }
+    @objc private func showSharing() { onSharing?() }
+    @objc private func showPermissions() { onPermissions?() }
 
     @objc private func limitChanged() {
         Settings.shared.maxItems = limits[limit.indexOfSelectedItem]
@@ -158,6 +172,7 @@ final class SettingsController: NSWindowController {
     }
 
     func show() {
+        build()
         NSApp.activate(ignoringOtherApps: true)
         window?.center()
         showWindow(nil)

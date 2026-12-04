@@ -1,11 +1,13 @@
 #!/bin/bash
-# Builds a universal (Apple Silicon + Intel) Better Clipboard.app and wraps it into a .dmg installer.
-set -e
+# Builds a universal app and a standard macOS Installer package inside a DMG.
+set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${1:-0.1.0}"
+VERSION="${1:-$(cat VERSION)}"
+BUNDLE_VERSION="${VERSION%%-*}"
+command -v go >/dev/null || { echo "Go is needed to build BetterClipboardLink." >&2; exit 1; }
 swift build -c release --arch arm64 --arch x86_64
 APP="Better Clipboard.app"
-rm -rf "$APP" dist
+rm -rf "$APP" dist/stage
 mkdir -p "$APP/Contents/MacOS" dist/stage
 cp "$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/BetterClipboard" "$APP/Contents/MacOS/BetterClipboard"
 mkdir -p "$APP/Contents/Resources"; cp Resources/AppIcon.icns "$APP/Contents/Resources/"
@@ -17,17 +19,39 @@ cat > "$APP/Contents/Info.plist" <<PL
 <key>CFBundleDisplayName</key><string>Better Clipboard</string>
 <key>CFBundleExecutable</key><string>BetterClipboard</string>
 <key>CFBundleIdentifier</key><string>com.chopor.betterclipboard</string>
-<key>CFBundleVersion</key><string>$VERSION</string>
-<key>CFBundleShortVersionString</key><string>$VERSION</string>
+<key>CFBundleVersion</key><string>$BUNDLE_VERSION</string>
+<key>CFBundleShortVersionString</key><string>$BUNDLE_VERSION</string>
+<key>BCReleaseVersion</key><string>$VERSION</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>NSBonjourServices</key><array><string>_betterclipboard._tcp</string></array>
+<key>NSLocalNetworkUsageDescription</key><string>Connect to another Better Clipboard device on your local network.</string>
 <key>LSUIElement</key><true/>
 </dict></plist>
 PL
+(cd sync && CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -o ../dist/Link-arm64 .)
+(cd sync && CGO_ENABLED=0 GOARCH=amd64 go build -trimpath -o ../dist/Link-amd64 .)
+lipo -create dist/Link-arm64 dist/Link-amd64 -output "$APP/Contents/MacOS/BetterClipboardLink"
+codesign --force --sign - "$APP/Contents/MacOS/BetterClipboardLink"
 codesign --force --sign - "$APP"
-cp -R "$APP" dist/stage/
-ln -s /Applications dist/stage/Applications
+rm -rf dist/pkg-root
+mkdir -p dist/pkg-root/Applications
+cp -R "$APP" dist/pkg-root/Applications/
+pkgbuild --analyze --root dist/pkg-root dist/components.plist
+/usr/libexec/PlistBuddy -c 'Add :0:BundleIsRelocatable bool false' dist/components.plist
+pkgbuild --root dist/pkg-root --component-plist dist/components.plist \
+  --identifier com.chopor.betterclipboard.installer --version "$BUNDLE_VERSION" \
+  --install-location / "dist/stage/Better-Clipboard-$VERSION.pkg"
+cat > dist/stage/INSTALL.txt <<TXT
+Better Clipboard $VERSION
+Open Better-Clipboard-$VERSION.pkg to install in /Applications.
+The standard macOS Installer handles installation and updates.
+History, preferences and paired-device keys stay in your user Library.
+Launch Better Clipboard from Applications after installation.
+This beta is ad-hoc signed; the installer is not Developer ID signed/notarized.
+Uninstall: quit the app, remove it from Login Items, and move it to Trash.
+TXT
 hdiutil create -volname "Better Clipboard" -srcfolder dist/stage -ov -format UDZO "dist/Better-Clipboard-$VERSION.dmg"
-rm -rf dist/stage
+rm -rf dist/stage dist/pkg-root dist/components.plist
 echo "Готово: $(pwd)/dist/Better-Clipboard-$VERSION.dmg"
