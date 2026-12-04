@@ -51,6 +51,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "dist\BetterScreenshot.exe"; DestDir: "{localappdata}\Programs\Better Screenshot"; Tasks: screenshot; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "..\LICENSE"; DestDir: "{localappdata}\Programs\Better Screenshot"; DestName: "BetterScreenshot-MIT.txt"; Tasks: screenshot; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "dist\BetterClipboard.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\BetterClipboardLink.exe"; DestDir: "{app}"; Flags: ignoreversion
 
