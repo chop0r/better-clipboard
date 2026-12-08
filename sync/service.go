@@ -494,6 +494,7 @@ func runDeviceService(dir string) error {
 		return err
 	}
 	defer lock.Close()
+	cleanupErr := cleanPartialTransfers(filepath.Join(dir, "file-transfers"))
 	var output sync.Mutex
 	service, e := newDeviceService(dir, deviceName(), func(event serviceEvent) {
 		output.Lock()
@@ -505,6 +506,7 @@ func runDeviceService(dir string) error {
 	}
 	defer service.setMode("offline")
 	service.emit(serviceEvent{Type: "identity", ID: service.id, Name: service.name, Mode: "offline"})
+	service.error(cleanupErr)
 	for _, peer := range service.trusted {
 		service.emit(serviceEvent{Type: "device", ID: peer.ID, Name: peer.Name, Trusted: true})
 	}
