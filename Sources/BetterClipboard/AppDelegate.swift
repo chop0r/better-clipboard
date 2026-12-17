@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerHotKey()
         history.onPick = { [weak self] in self?.pick($0) }
         history.onEdit = { [weak self] in self?.edit($0) }
+        history.onSettings = { [weak self] in self?.openSettings() }
         sharing.onAdvanced = { [weak self] in self?.openLan() }
         history.sendTargets = { [weak self] item in
             guard let self else { return [] }

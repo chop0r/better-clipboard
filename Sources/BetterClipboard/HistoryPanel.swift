@@ -229,6 +229,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     var onEdit: ((ClipItem) -> Void)?
     var sendTargets: ((ClipItem) -> [SharingDestination])?
     var onSend: ((ClipItem, String) -> Void)?
+    var onSettings: (() -> Void)?
     private(set) var rows: [ClipItem] = []
 
     private let panel: KeyPanel
@@ -245,6 +246,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let tabs = NSSegmentedControl(labels: ["", ""], trackingMode: .selectOne, target: nil, action: nil)
     private let empty = NSTextField(labelWithString: "")
     private let hint = NSTextField(wrappingLabelWithString: "")
+    private let settingsButton = NSButton()
     private let store = ClipStore.shared
     private var commandHeld = false
     private var flagsMonitor: Any?
@@ -340,6 +342,14 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         hint.textColor = .secondaryLabelColor
         hint.alignment = .center
         hint.maximumNumberOfLines = 3
+        settingsButton.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: tr("menu.settings"))
+        settingsButton.bezelStyle = .regularSquare
+        settingsButton.isBordered = false
+        settingsButton.imagePosition = .imageOnly
+        settingsButton.imageScaling = .scaleProportionallyDown
+        settingsButton.contentTintColor = .secondaryLabelColor
+        settingsButton.target = self
+        settingsButton.action = #selector(openSettingsTapped)
 
         sources.target = self
         sourceMenuTracker.panel = panel
@@ -361,7 +371,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         top.orientation = .vertical
         top.alignment = .leading
         top.spacing = 8
-        for v in [top, scroll, stripScroll, empty, hint] {
+        for v in [top, scroll, stripScroll, empty, hint, settingsButton] {
             v.translatesAutoresizingMaskIntoConstraints = false
             effect.addSubview(v)
         }
@@ -383,8 +393,12 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
             scroll.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: hint.topAnchor, constant: -6),
             hint.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 12),
-            hint.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -12),
+            hint.trailingAnchor.constraint(equalTo: settingsButton.leadingAnchor, constant: -6),
             hint.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: -8),
+            settingsButton.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -10),
+            settingsButton.centerYAnchor.constraint(equalTo: hint.centerYAnchor),
+            settingsButton.widthAnchor.constraint(equalToConstant: 22),
+            settingsButton.heightAnchor.constraint(equalToConstant: 22),
             empty.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
         ])
@@ -406,6 +420,7 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         search.placeholderString = tr("panel.search")
         search.stringValue = ""
         hint.stringValue = tr(Settings.shared.autoPaste && AXIsProcessTrusted() ? "panel.hint" : "panel.hint.copy")
+        settingsButton.toolTip = tr("menu.settings")
         ClipRow.relative.locale = Locale(identifier: Settings.shared.language)
         stripMode = Settings.shared.panelPosition == "bottom"
         listScroll.isHidden = stripMode
@@ -570,6 +585,10 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     @objc private func tabChanged() { reload() }
+    @objc private func openSettingsTapped() {
+        hide()
+        onSettings?()
+    }
 
     private func move(_ delta: Int) {
         guard !rows.isEmpty else { return }

@@ -44,6 +44,7 @@ internal sealed class History : Form {
     readonly Label sourceLabel=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
     bool refreshingSources;
     Label footer;
+    Button footerSettings;
     readonly FlowLayoutPanel strip=new FlowLayoutPanel();
     readonly System.Windows.Forms.Timer panelTimer=new System.Windows.Forms.Timer{Interval=16};
     static readonly string[] MacSounds={"Pop","Tink","Glass","Ping","Bottle","Morse","Purr","Frog","Hero","Funk"};
@@ -125,11 +126,19 @@ internal sealed class History : Form {
         };
         footer=new Label{Dock=DockStyle.Bottom,Height=23,AccessibleName="Enter paste, Windows 1 to 9 quick paste, Control P pin, Delete remove",
             ForeColor=light?Color.DimGray:Color.FromArgb(205,205,205),Font=new Font("Segoe UI",8)};
+        footerSettings=new Button{Dock=DockStyle.Right,Width=26,FlatStyle=FlatStyle.Flat,Text="\u2699",
+            Font=new Font("Segoe UI Symbol",10),ForeColor=footer.ForeColor,BackColor=Color.Transparent,
+            Cursor=Cursors.Hand,TabStop=false,AccessibleName=Ui.Label("Settings…")};
+        footerSettings.FlatAppearance.BorderSize=0;
+        footerSettings.FlatAppearance.MouseOverBackColor=Color.FromArgb(40,128,128,128);
+        footerSettings.Click+=(sender,e)=>{Hide();OpenSettings();};
+        footer.Controls.Add(footerSettings);
         footer.Paint+=(sender,e)=>{
             string left=Ui.Label("↵ paste    "),right=Ui.Label(" 1–9 quick paste    Ctrl P pin    Del delete");
             int first=TextRenderer.MeasureText(left,footer.Font,Size.Empty,TextFormatFlags.NoPadding).Width;
             int last=TextRenderer.MeasureText(right,footer.Font,Size.Empty,TextFormatFlags.NoPadding).Width;
-            int x=(footer.Width-first-last-8)/2,y=(footer.Height-footer.Font.Height)/2;
+            int avail=Math.Max(0,footer.Width-footerSettings.Width);
+            int x=Math.Max(6,(avail-first-last-8)/2),y=(footer.Height-footer.Font.Height)/2;
             TextRenderer.DrawText(e.Graphics,left,footer.Font,new Point(x,y),footer.ForeColor,TextFormatFlags.NoPadding);
             DrawWindows(e.Graphics,x+first,y+(footer.Font.Height-8)/2,8,footer.ForeColor);
             TextRenderer.DrawText(e.Graphics,right,footer.Font,new Point(x+first+8,y),footer.ForeColor,TextFormatFlags.NoPadding);
@@ -274,7 +283,7 @@ internal sealed class History : Form {
             ForeColor=list.ForeColor=search.ForeColor=allTab.ForeColor=pinnedTab.ForeColor=empty.ForeColor=PanelInk;
             search.BackColor=sourceFilter.BackColor=TabFill(false);
             sourceLabel.ForeColor=sourceFilter.ForeColor=PanelInk;
-            footer.ForeColor=light?Color.DimGray:Color.FromArgb(205,205,205);
+            footer.ForeColor=footerSettings.ForeColor=light?Color.DimGray:Color.FromArgb(205,205,205);
             allTab.BackColor=TabFill(!pinnedOnly);pinnedTab.BackColor=TabFill(pinnedOnly);
             Invalidate(true);
         });
