@@ -80,7 +80,8 @@ internal sealed class LanWindow : Form {
             if(!File.Exists(exe)){status.Text="BetterClipboardLink.exe is missing from this build.";return;}
             EndLink("Connecting…");
             var child=new Process{StartInfo=new ProcessStartInfo(exe){
-                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
+                StandardOutputEncoding=Encoding.UTF8
             },EnableRaisingEvents=true};
             child.OutputDataReceived+=(s,e)=>{
                 if(e.Data==null)return;
@@ -138,7 +139,8 @@ internal sealed class LanWindow : Form {
         Task.Run(()=>{
             try{
                 var json=Serializer().Serialize(message);
-                lock(writeLock){child.StandardInput.WriteLine(json);child.StandardInput.Flush();}
+                var bytes=Encoding.UTF8.GetBytes(json+"\n");
+                lock(writeLock){child.StandardInput.BaseStream.Write(bytes,0,bytes.Length);child.StandardInput.BaseStream.Flush();}
             }catch(Exception ex){Post(child,()=>EndLink(ex.Message));}
         });
     }

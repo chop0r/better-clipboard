@@ -374,7 +374,8 @@ internal sealed class PairedLink : IDisposable {
         Service link=null;
         try{
             child=new Process{StartInfo=new ProcessStartInfo(path,"--service \""+stateDirectory+"\""){
-                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
+                StandardOutputEncoding=Encoding.UTF8
             },EnableRaisingEvents=true};
             link=new Service(child);
             service=link;
@@ -555,10 +556,12 @@ internal sealed class PairedLink : IDisposable {
     void WriteLoop(Service link){
         try{
             var serializer=Serializer();
-            foreach(var command in link.Queue.GetConsumingEnumerable()){
-                if(command.Bytes!=null)command.Packet.Data=Convert.ToBase64String(command.Bytes);
-                link.Process.StandardInput.WriteLine(serializer.Serialize(command.Packet));
-                link.Process.StandardInput.Flush();
+            using(var stdin=new StreamWriter(link.Process.StandardInput.BaseStream,new UTF8Encoding(false),4096,true)){
+                foreach(var command in link.Queue.GetConsumingEnumerable()){
+                    if(command.Bytes!=null)command.Packet.Data=Convert.ToBase64String(command.Bytes);
+                    stdin.WriteLine(serializer.Serialize(command.Packet));
+                    stdin.Flush();
+                }
             }
         }catch(Exception){Post(link,()=>Disconnected(link));}
     }
