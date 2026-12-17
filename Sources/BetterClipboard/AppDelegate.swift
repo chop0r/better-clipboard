@@ -17,16 +17,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         history.onPick = { [weak self] in self?.pick($0) }
         history.onEdit = { [weak self] in self?.edit($0) }
         sharing.onAdvanced = { [weak self] in self?.openLan() }
-        history.sendTargets = { [weak self] in
+        history.sendTargets = { [weak self] item in
             guard let self else { return [] }
-            var targets = self.sharing.destinations
-            if let name = self.lan?.connectedDeviceName { targets.append(SharingDestination(id: "legacy", name: name)) }
+            var targets = self.sharing.destinations(forFiles: item.kind == .files)
+            if item.kind != .files, let name = self.lan?.connectedDeviceName {
+                targets.append(SharingDestination(id: "legacy", name: name, supportsFiles: false))
+            }
             return targets
         }
         history.onSend = { [weak self] item, id in
             if id == "legacy" { self?.lan?.sendItem(item) } else { self?.sharing.send(item, to: id) }
         }
         ClipboardMonitor.shared.onLocalCapture = { [weak self] kind, data in self?.sharing.sendLocal(kind: kind, data: data) }
+        ClipboardMonitor.shared.onLocalFilesCapture = { [weak self] paths in self?.sharing.sendLocalFiles(paths: paths) }
+        ClipboardMonitor.shared.onLocalCopyObserved = { [weak self] in self?.sharing.notifyLocalCopy() }
+        ClipboardMonitor.shared.onProtectedPathsChanged = { [weak self] paths in self?.sharing.protectPasteboardPaths(paths) }
         let isTest = ProcessInfo.processInfo.environment["BC_TEST_MODE"] == "1"
         let permissionPreview = isTest && ProcessInfo.processInfo.environment["BC_TEST_PERMISSION_UI"] == "1"
         if !permissionPreview && (isTest || !Settings.shared.needsPermissionsSetup) { startServices() }

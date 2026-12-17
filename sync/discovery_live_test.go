@@ -19,12 +19,12 @@ func TestLocalDiscoveryIntegration(t *testing.T) {
 	b := strings.Repeat("b", 64)
 	found := make(chan string, 16)
 	fail := make(chan error, 16)
-	go discoverDevices(ctx, a, "Discovery Test A", 32701, func(d nearbyDevice) {
+	go discoverDevices(ctx, a, "Discovery Test A", 32701, nil, func(d nearbyDevice) {
 		if d.ID == b {
 			found <- "A"
 		}
 	}, func(e error) { fail <- e })
-	go discoverDevices(ctx, b, "Discovery Test B", 32702, func(d nearbyDevice) {
+	go discoverDevices(ctx, b, "Discovery Test B", 32702, nil, func(d nearbyDevice) {
 		if d.ID == a {
 			found <- "B"
 		}

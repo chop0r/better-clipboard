@@ -49,6 +49,18 @@ final class Settings {
         set { d.set(newValue, forKey: "sharingMode"); NotificationCenter.default.post(name: Settings.changed, object: nil) }
     }
 
+    /// Independent toggle for text and image synchronization (enabled by default).
+    var shareClipboard: Bool {
+        get { d.object(forKey: "shareClipboard") == nil ? true : d.bool(forKey: "shareClipboard") }
+        set { d.set(newValue, forKey: "shareClipboard"); NotificationCenter.default.post(name: Settings.changed, object: nil) }
+    }
+
+    /// Independent toggle for file and folder synchronization (disabled by default).
+    var shareFiles: Bool {
+        get { d.bool(forKey: "shareFiles") }
+        set { d.set(newValue, forKey: "shareFiles"); NotificationCenter.default.post(name: Settings.changed, object: nil) }
+    }
+
     var hotKeyCode: UInt32 {
         d.object(forKey: "hotKeyCode") == nil ? UInt32(kVK_ANSI_V) : UInt32(d.integer(forKey: "hotKeyCode"))
     }

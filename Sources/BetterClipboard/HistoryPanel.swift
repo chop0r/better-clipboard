@@ -227,7 +227,7 @@ final class ClipRow: NSTableCellView {
 final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSMenuDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var onPick: ((ClipItem) -> Void)?
     var onEdit: ((ClipItem) -> Void)?
-    var sendTargets: (() -> [SharingDestination])?
+    var sendTargets: ((ClipItem) -> [SharingDestination])?
     var onSend: ((ClipItem, String) -> Void)?
     private(set) var rows: [ClipItem] = []
 
@@ -647,9 +647,10 @@ final class HistoryController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         add(tr("ctx.paste"), #selector(ctxPaste(_:)))
         add(tr(it.pinned ? "ctx.unpin" : "ctx.pin"), #selector(ctxPin(_:)))
         if it.kind == .image { add(tr("ctx.edit"), #selector(ctxEdit(_:))) }
-        if it.kind != .files {
+        let canSendItem = it.kind == .files ? Settings.shared.shareFiles : Settings.shared.shareClipboard
+        if Settings.shared.sharingMode != "offline", canSendItem {
             let sendMenu = NSMenu()
-            let targets = sendTargets?() ?? []
+            let targets = sendTargets?(it) ?? []
             sendMenu.autoenablesItems = false
             for target in targets {
                 let destination = NSMenuItem(title: target.name, action: #selector(ctxSend(_:)), keyEquivalent: "")

@@ -15,17 +15,36 @@ import (
 )
 
 type serviceCommand struct {
-	Type, Mode, ID string
-	Approved       bool
-	Kind           string
-	Data           []byte
+	Type, Mode, ID   string
+	Approved, Paused bool
+	Clipboard, Files *bool    `json:",omitempty"`
+	Kind             string
+	Data             []byte
+	Paths            []string `json:",omitempty"`
+	TransferID       string   `json:",omitempty"`
 }
+
 type serviceEvent struct {
 	Type                             string
-	ID, Name, Mode, Code, Text, Kind string `json:",omitempty"`
-	Data                             []byte `json:",omitempty"`
+	ID, Name, Mode, Code, Text, Kind string   `json:",omitempty"`
+	Data                             []byte   `json:",omitempty"`
 	Trusted, Connected               bool
+	Paused                           bool     `json:",omitempty"`
+	SupportsFiles                    bool     `json:",omitempty"`
 	Apply                            bool
+	TransferID                       string   `json:",omitempty"`
+	ReplacesID                       string   `json:",omitempty"`
+	Direction                        string   `json:",omitempty"`
+	State                            string   `json:",omitempty"`
+	Title                            string   `json:",omitempty"`
+	ItemCount                        int      `json:",omitempty"`
+	TransferredBytes                 int64    `json:",omitempty"`
+	TotalBytes                       int64    `json:",omitempty"`
+	SpeedBytesPerSec                 int64    `json:",omitempty"`
+	RemainingSeconds                 int64    `json:",omitempty"`
+	CanCancel                        bool     `json:",omitempty"`
+	CanRetry                         bool     `json:",omitempty"`
+	Paths                            []string `json:",omitempty"`
 }
 
 // One service instance belongs to one app process. The caller must exclusively
@@ -33,12 +52,22 @@ type serviceEvent struct {
 type deviceService struct {
 	mu                  sync.Mutex
 	dir, name, id, mode string
+	clipboardEnabled    bool
+	filesEnabled        bool
 	cert                tls.Certificate
 	trusted             map[string]trustedDevice
 	nearby              map[string]nearbyDevice
 	peers               map[string]*pairedSession
+	peerDone            map[string]chan struct{}
 	dialing             map[string]bool
+	eagerConnect        map[string]bool
+	rebrowse            chan struct{}
 	pending             map[string]chan bool
+	outgoing            map[string]*outgoingTransfer
+	incoming            map[string]*incomingTransfer
+	retrySpecs          map[string]retrySpec
+	retryOrder          []string
+	protectedReady      map[string]bool
 	allowPair           bool
 	clock               uint64
 	latest              itemVersion
@@ -47,6 +76,7 @@ type deviceService struct {
 	listener            net.Listener
 	emit                func(serviceEvent)
 	slots               chan struct{}
+	transferSlots       chan struct{}
 }
 
 func newDeviceService(dir, name string, emit func(serviceEvent)) (*deviceService, error) {
@@ -62,7 +92,30 @@ func newDeviceService(dir, name string, emit func(serviceEvent)) (*deviceService
 	if e != nil {
 		return nil, e
 	}
-	service := &deviceService{dir: dir, name: safeDeviceName(name), id: publicKeyID(cert.Leaf.RawSubjectPublicKeyInfo), mode: "offline", cert: cert, trusted: trusted, nearby: map[string]nearbyDevice{}, peers: map[string]*pairedSession{}, dialing: map[string]bool{}, pending: map[string]chan bool{}, emit: emit, slots: make(chan struct{}, 4)}
+	service := &deviceService{
+		dir:              dir,
+		name:             safeDeviceName(name),
+		id:               publicKeyID(cert.Leaf.RawSubjectPublicKeyInfo),
+		mode:             "offline",
+		clipboardEnabled: true,
+		filesEnabled:     false,
+		cert:             cert,
+		trusted:          trusted,
+		nearby:           map[string]nearbyDevice{},
+		peers:            map[string]*pairedSession{},
+		peerDone:         map[string]chan struct{}{},
+		dialing:          map[string]bool{},
+		eagerConnect:     map[string]bool{},
+		rebrowse:         make(chan struct{}, 1),
+		pending:          map[string]chan bool{},
+		outgoing:         map[string]*outgoingTransfer{},
+		incoming:         map[string]*incomingTransfer{},
+		retrySpecs:       map[string]retrySpec{},
+		protectedReady:   map[string]bool{},
+		emit:             emit,
+		slots:            make(chan struct{}, 4),
+		transferSlots:    make(chan struct{}, 2),
+	}
 	if e := readPrivateJSON(filepath.Join(dir, "clock.json"), &service.clock); e != nil && !os.IsNotExist(e) {
 		return nil, e
 	}
@@ -92,11 +145,13 @@ func (s *deviceService) saveClock() error {
 	defer os.Remove(file)
 	return os.Rename(file, filepath.Join(s.dir, "clock.json"))
 }
+
 func (s *deviceService) error(e error) {
 	if e != nil {
 		s.emit(serviceEvent{Type: "error", Text: e.Error()})
 	}
 }
+
 func (s *deviceService) setMode(mode string) error {
 	if mode != "offline" && mode != "manual" && mode != "online" {
 		return errors.New("unknown clipboard mode")
@@ -121,6 +176,7 @@ func (s *deviceService) setMode(mode string) error {
 		}
 		s.nearby = map[string]nearbyDevice{}
 		s.mu.Unlock()
+		s.abortIncomingForPeer("", "cancelled")
 		s.emit(serviceEvent{Type: "mode", Mode: mode})
 		return nil
 	}
@@ -142,7 +198,7 @@ func (s *deviceService) setMode(mode string) error {
 	port := listener.Addr().(*net.TCPAddr).Port
 	s.mu.Unlock()
 	s.emit(serviceEvent{Type: "mode", Mode: mode})
-	go discoverDevices(ctx, s.id, s.name, port, func(device nearbyDevice) {
+	go discoverDevices(ctx, s.id, s.name, port, s.rebrowse, func(device nearbyDevice) {
 		s.mu.Lock()
 		if s.ctx != ctx || s.mode == "offline" {
 			s.mu.Unlock()
@@ -155,26 +211,41 @@ func (s *deviceService) setMode(mode string) error {
 			}
 		}
 		s.nearby[device.ID] = device
-		_, known := s.trusted[device.ID]
-		_, connected := s.peers[device.ID]
+		td, known := s.trusted[device.ID]
+		peer, connected := s.peers[device.ID]
+		supportsFiles := connected && peer.supportsFiles
+		shouldDial := known && !td.Paused && !connected && !s.dialing[device.ID] && (s.id < device.ID || s.eagerConnect[device.ID])
+		if shouldDial {
+			delete(s.eagerConnect, device.ID)
+		}
 		s.mu.Unlock()
-		s.emit(serviceEvent{Type: "device", ID: device.ID, Name: device.Name, Trusted: known, Connected: connected})
+		s.emit(serviceEvent{Type: "device", ID: device.ID, Name: device.Name, Trusted: known, Connected: connected, Paused: td.Paused, SupportsFiles: supportsFiles})
+		if shouldDial {
+			s.connect(ctx, device)
+		}
 	}, s.error)
 	go s.accept(ctx, listener)
 	go func() {
 		ticker := time.NewTicker(3 * time.Second)
 		defer ticker.Stop()
+		pruneTicks := 0
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
 				s.reconnect(ctx)
+				pruneTicks++
+				if pruneTicks >= 100 {
+					pruneTicks = 0
+					_ = pruneReadyCache(s.transferCacheDir(), 0, s.copyProtectedDirs())
+				}
 			}
 		}
 	}()
 	return nil
 }
+
 func (s *deviceService) reconnect(ctx context.Context) {
 	s.mu.Lock()
 	if s.ctx != ctx || s.mode == "offline" {
@@ -186,11 +257,20 @@ func (s *deviceService) reconnect(ctx context.Context) {
 	for id, device := range s.nearby {
 		if time.Now().After(device.Expires) {
 			delete(s.nearby, id)
-			_, trusted := s.trusted[id]
-			expired = append(expired, serviceEvent{Type: "device_gone", ID: id, Name: device.Name, Trusted: trusted, Connected: s.peers[id] != nil})
+			td, trusted := s.trusted[id]
+			peer := s.peers[id]
+			expired = append(expired, serviceEvent{
+				Type:          "device_gone",
+				ID:            id,
+				Name:          device.Name,
+				Trusted:       trusted,
+				Connected:     peer != nil,
+				Paused:        td.Paused,
+				SupportsFiles: peer != nil && peer.supportsFiles,
+			})
 			continue
 		}
-		if _, ok := s.trusted[id]; ok && s.id < id && s.peers[id] == nil && !s.dialing[id] {
+		if td, ok := s.trusted[id]; ok && !td.Paused && s.id < id && s.peers[id] == nil && !s.dialing[id] {
 			candidates = append(candidates, device)
 		}
 	}
@@ -202,6 +282,7 @@ func (s *deviceService) reconnect(ctx context.Context) {
 		s.connect(ctx, device)
 	}
 }
+
 func (s *deviceService) accept(ctx context.Context, listener net.Listener) {
 	for {
 		raw, e := listener.Accept()
@@ -224,8 +305,13 @@ func (s *deviceService) accept(ctx context.Context, listener net.Listener) {
 		}
 	}
 }
+
 func (s *deviceService) connect(ctx context.Context, device nearbyDevice) {
 	s.mu.Lock()
+	if td, ok := s.trusted[device.ID]; ok && td.Paused {
+		s.mu.Unlock()
+		return
+	}
 	if s.mode == "offline" || s.ctx != ctx || s.dialing[device.ID] || s.peers[device.ID] != nil {
 		s.mu.Unlock()
 		return
@@ -277,6 +363,7 @@ func dialDiscoveredDevice(ctx context.Context, device nearbyDevice) (net.Conn, e
 	}
 	return nil, last
 }
+
 func (s *deviceService) attach(ctx context.Context, conn *tls.Conn, client bool, id string) {
 	stopClose := context.AfterFunc(ctx, func() { closeSessionConnection(conn) })
 	defer stopClose()
@@ -320,8 +407,11 @@ func (s *deviceService) attach(ctx context.Context, conn *tls.Conn, client bool,
 			return errors.New("pairing cancelled")
 		}
 		next := make(map[string]trustedDevice, len(s.trusted)+1)
-		for id, peer := range s.trusted {
-			next[id] = peer
+		for id, existing := range s.trusted {
+			next[id] = existing
+		}
+		if prev, ok := s.trusted[peer.ID]; ok {
+			peer.Paused = prev.Paused
 		}
 		next[peer.ID] = peer
 		if e := saveTrustedDevices(s.dir, next); e != nil {
@@ -337,44 +427,64 @@ func (s *deviceService) attach(ctx context.Context, conn *tls.Conn, client bool,
 		return
 	}
 	s.mu.Lock()
-	if s.ctx != ctx || s.mode == "offline" || s.peers[session.peer.ID] != nil {
+	td, ok := s.trusted[session.peer.ID]
+	if !ok || td.Paused || s.ctx != ctx || s.mode == "offline" || s.peers[session.peer.ID] != nil {
 		s.mu.Unlock()
 		closeSessionConnection(session.conn)
 		return
 	}
-	if _, ok := s.trusted[session.peer.ID]; !ok {
-		s.mu.Unlock()
-		closeSessionConnection(session.conn)
-		return
-	}
+	sessionDone := make(chan struct{})
 	s.peers[session.peer.ID] = session
+	s.peerDone[session.peer.ID] = sessionDone
 	s.mu.Unlock()
-	s.emit(serviceEvent{Type: "connected", ID: session.peer.ID, Name: session.peer.Name, Trusted: true, Connected: true})
+	s.emit(serviceEvent{
+		Type:          "connected",
+		ID:            session.peer.ID,
+		Name:          session.peer.Name,
+		Trusted:       true,
+		Connected:     true,
+		Paused:        false,
+		SupportsFiles: session.supportsFiles,
+	})
 	defer func() {
+		close(sessionDone)
 		closeSessionConnection(session.conn)
+		s.abortIncomingForPeer(session.peer.ID, "connection_lost")
 		s.mu.Lock()
 		if s.peers[session.peer.ID] == session {
 			delete(s.peers, session.peer.ID)
+			delete(s.peerDone, session.peer.ID)
 		}
-		_, stillTrusted := s.trusted[session.peer.ID]
+		currentTD, stillTrusted := s.trusted[session.peer.ID]
 		s.mu.Unlock()
-		s.emit(serviceEvent{Type: "disconnected", ID: session.peer.ID, Name: session.peer.Name, Trusted: stillTrusted})
+		s.emit(serviceEvent{
+			Type:    "disconnected",
+			ID:      session.peer.ID,
+			Name:    session.peer.Name,
+			Trusted: stillTrusted,
+			Paused:  currentTD.Paused,
+		})
 	}()
 	for {
-		item, e := session.receiveFrame()
+		frame, e := session.receiveAnyFrame()
 		if e != nil {
 			return
 		}
+		if frame.Type != "item" {
+			s.handleIncomingFileFrame(ctx, session, frame)
+			continue
+		}
 		s.mu.Lock()
-		_, trusted := s.trusted[session.peer.ID]
-		active := s.mode != "offline" && s.ctx == ctx
-		version := itemVersion{Counter: item.Counter, Origin: session.peer.ID}
-		apply := active && s.mode == "online" && version.newer(s.latest)
+		td, trusted := s.trusted[session.peer.ID]
+		active := s.mode != "offline" && s.ctx == ctx && !td.Paused
+		clipOn := s.clipboardEnabled
+		version := itemVersion{Counter: frame.Counter, Origin: session.peer.ID}
+		apply := active && clipOn && s.mode == "online" && version.newer(s.latest)
 		if trusted && active {
-			if item.Counter > s.clock {
-				s.clock = item.Counter
+			if frame.Counter > s.clock {
+				s.clock = frame.Counter
 			}
-			if version.newer(s.latest) {
+			if clipOn && version.newer(s.latest) {
 				s.latest = version
 			}
 			e = s.saveClock()
@@ -384,13 +494,124 @@ func (s *deviceService) attach(ctx context.Context, conn *tls.Conn, client bool,
 			s.error(e)
 			return
 		}
-		s.emit(serviceEvent{Type: "received", ID: session.peer.ID, Name: session.peer.Name, Kind: item.Kind, Data: item.Data, Apply: apply})
+		if !clipOn {
+			continue
+		}
+		s.emit(serviceEvent{Type: "received", ID: session.peer.ID, Name: session.peer.Name, Kind: frame.Kind, Data: frame.Data, Apply: apply})
 	}
 }
+
+func (s *deviceService) setDevicePaused(id string, paused bool) error {
+	s.mu.Lock()
+	td, ok := s.trusted[id]
+	if !ok {
+		s.mu.Unlock()
+		return errors.New("device is not paired")
+	}
+	if td.Paused == paused {
+		peer := s.peers[id]
+		s.mu.Unlock()
+		s.emit(serviceEvent{Type: "device", ID: td.ID, Name: td.Name, Trusted: true, Connected: peer != nil && !paused, Paused: paused, SupportsFiles: peer != nil && peer.supportsFiles})
+		return nil
+	}
+	next := make(map[string]trustedDevice, len(s.trusted))
+	for k, v := range s.trusted {
+		next[k] = v
+	}
+	td.Paused = paused
+	next[id] = td
+	if err := saveTrustedDevices(s.dir, next); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	s.trusted = next
+	peer := s.peers[id]
+	nearby, hasNearby := s.nearby[id]
+	ctx := s.ctx
+	active := s.mode != "offline" && ctx != nil
+	s.mu.Unlock()
+
+	if paused {
+		s.cancelTransfersForPeer(id)
+		if peer != nil {
+			closeSessionConnection(peer.conn)
+		}
+		s.emit(serviceEvent{Type: "device", ID: td.ID, Name: td.Name, Trusted: true, Connected: false, Paused: true})
+		return nil
+	}
+
+	s.emit(serviceEvent{Type: "device", ID: td.ID, Name: td.Name, Trusted: true, Connected: peer != nil, Paused: false, SupportsFiles: peer != nil && peer.supportsFiles})
+	if active && peer == nil {
+		if hasNearby && time.Now().Before(nearby.Expires) {
+			s.connect(ctx, nearby)
+		} else {
+			s.mu.Lock()
+			s.eagerConnect[id] = true
+			s.mu.Unlock()
+			select {
+			case s.rebrowse <- struct{}{}:
+			default:
+			}
+		}
+	}
+	return nil
+}
+
 func (s *deviceService) command(command serviceCommand) error {
 	switch command.Type {
 	case "mode":
 		return s.setMode(command.Mode)
+	case "policy":
+		cancelFiles := false
+		s.mu.Lock()
+		if command.Clipboard != nil {
+			s.clipboardEnabled = *command.Clipboard
+		}
+		if command.Files != nil {
+			if s.filesEnabled && !*command.Files {
+				cancelFiles = true
+			}
+			s.filesEnabled = *command.Files
+		}
+		s.mu.Unlock()
+		if cancelFiles {
+			s.cancelTransfersForPeer("")
+		}
+		return nil
+	case "pause":
+		return s.setDevicePaused(command.ID, command.Paused)
+	case "local_copy":
+		s.mu.Lock()
+		if s.clock < 1<<62 {
+			s.clock++
+			s.latest = itemVersion{Counter: s.clock, Origin: s.id}
+			err := s.saveClock()
+			s.mu.Unlock()
+			return err
+		}
+		s.mu.Unlock()
+		return nil
+	case "protect_files":
+		cacheDir := s.transferCacheDir()
+		nextProtected := make(map[string]bool)
+		for _, p := range command.Paths {
+			if dirName := readyDirForPath(cacheDir, p); dirName != "" {
+				nextProtected[dirName] = true
+			}
+		}
+		s.mu.Lock()
+		s.protectedReady = nextProtected
+		s.mu.Unlock()
+		go func() {
+			_ = pruneReadyCache(cacheDir, 0, s.copyProtectedDirs())
+		}()
+		return nil
+	case "send_files":
+		return s.startFileTransfers(command.ID, command.Paths, "")
+	case "cancel_transfer":
+		return s.cancelTransferCommand(command.TransferID)
+	case "retry_transfer":
+		return s.retryTransferCommand(command.TransferID)
 	case "pairing_window":
 		s.mu.Lock()
 		s.allowPair = command.Approved
@@ -428,6 +649,7 @@ func (s *deviceService) command(command serviceCommand) error {
 		}
 		return nil
 	case "forget":
+		s.cancelTransfersForPeer(command.ID)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		next := make(map[string]trustedDevice, len(s.trusted))
@@ -450,15 +672,29 @@ func (s *deviceService) command(command serviceCommand) error {
 			return errors.New("unsupported clipboard content or size")
 		}
 		s.mu.Lock()
+		if !s.clipboardEnabled && command.ID == "" {
+			s.mu.Unlock()
+			return nil
+		}
+		if !s.clipboardEnabled {
+			s.mu.Unlock()
+			return errors.New("clipboard sharing is disabled")
+		}
 		var peers []*pairedSession
 		if s.mode != "offline" {
 			if command.ID != "" {
+				if td, ok := s.trusted[command.ID]; ok && td.Paused {
+					s.mu.Unlock()
+					return errors.New("device is paused")
+				}
 				if peer := s.peers[command.ID]; peer != nil {
 					peers = append(peers, peer)
 				}
 			} else if s.mode == "online" {
-				for _, peer := range s.peers {
-					peers = append(peers, peer)
+				for id, peer := range s.peers {
+					if !s.trusted[id].Paused {
+						peers = append(peers, peer)
+					}
 				}
 			}
 		}
@@ -488,13 +724,15 @@ func (s *deviceService) command(command serviceCommand) error {
 		return errors.New("unknown device command")
 	}
 }
+
 func runDeviceService(dir string) error {
 	lock, err := acquireState(dir)
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	cleanupErr := cleanPartialTransfers(filepath.Join(dir, "file-transfers"))
+	cacheDir := filepath.Join(dir, "file-transfers")
+	cleanupErr := cleanPartialTransfers(cacheDir)
 	var output sync.Mutex
 	service, e := newDeviceService(dir, deviceName(), func(event serviceEvent) {
 		output.Lock()
@@ -508,7 +746,7 @@ func runDeviceService(dir string) error {
 	service.emit(serviceEvent{Type: "identity", ID: service.id, Name: service.name, Mode: "offline"})
 	service.error(cleanupErr)
 	for _, peer := range service.trusted {
-		service.emit(serviceEvent{Type: "device", ID: peer.ID, Name: peer.Name, Trusted: true})
+		service.emit(serviceEvent{Type: "device", ID: peer.ID, Name: peer.Name, Trusted: true, Paused: peer.Paused})
 	}
 	return runServiceCommands(service, os.Stdin)
 }

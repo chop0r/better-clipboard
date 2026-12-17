@@ -6,11 +6,15 @@ final class ClipboardMonitor {
     static let shared = ClipboardMonitor()
     /// changeCount of a write made by this app (pasting from history), which must not be recorded again.
     var ownChange = -1
+    private(set) var userCopyGeneration: UInt64 = 0
     private var last = NSPasteboard.general.changeCount
     private var timer: Timer?
     private var retries = 0
     private let reader = ClipboardReadQueue()
     var onLocalCapture: ((String, Data) -> Void)?
+    var onLocalFilesCapture: (([String]) -> Void)?
+    var onLocalCopyObserved: (() -> Void)?
+    var onProtectedPathsChanged: (([String]) -> Void)?
 
     /// Pasteboard markers used by password managers and other apps for secrets and temporary data.
     private static let ignoredTypes: Set<String> = [
@@ -63,10 +67,28 @@ final class ClipboardMonitor {
                 item.imageFile = name
             }
             store.add(item)
+            self.userCopyGeneration &+= 1
+            self.onProtectedPathsChanged?(item.kind == .files ? (item.paths ?? []) : [])
             if item.kind == .text, let text = item.text {
-                self.onLocalCapture?("text", Data(text.utf8))
+                if Settings.shared.shareClipboard {
+                    self.onLocalCapture?("text", Data(text.utf8))
+                } else {
+                    self.onLocalCopyObserved?()
+                }
             } else if let png = snapshot.png {
-                self.onLocalCapture?("png", png)
+                if Settings.shared.shareClipboard {
+                    self.onLocalCapture?("png", png)
+                } else {
+                    self.onLocalCopyObserved?()
+                }
+            } else if item.kind == .files, let paths = item.paths, !paths.isEmpty {
+                if Settings.shared.shareFiles {
+                    self.onLocalFilesCapture?(paths)
+                } else {
+                    self.onLocalCopyObserved?()
+                }
+            } else {
+                self.onLocalCopyObserved?()
             }
             self.playSound()
         }
@@ -162,15 +184,17 @@ enum Paster {
             }
             objects = [object]
         case .files:
-            guard let paths = item.paths, !paths.isEmpty else { return false }
+            guard let paths = item.paths, !paths.isEmpty,
+                  paths.allSatisfy({ FileManager.default.fileExists(atPath: $0) }) else { return false }
             objects = paths.map { URL(fileURLWithPath: $0) as NSURL }
         }
         // Prepare the selected item before touching the current clipboard.
-        // Missing images must not erase the user's last copy.
+        // Missing images or expired cached files must not erase the user's last copy.
         pb.clearContents()
         guard pb.writeObjects(objects) else { return false }
         if pb.name == NSPasteboard.general.name {
             ClipboardMonitor.shared.ownChange = pb.changeCount
+            ClipboardMonitor.shared.onProtectedPathsChanged?(item.kind == .files ? (item.paths ?? []) : [])
             ClipStore.shared.touch(item.id)
         }
         return true

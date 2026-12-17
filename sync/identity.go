@@ -30,6 +30,7 @@ type trustedDevice struct {
 	ID        string
 	Name      string
 	PublicKey []byte
+	Paused    bool `json:",omitempty"`
 }
 
 func publicKeyID(key []byte) string {

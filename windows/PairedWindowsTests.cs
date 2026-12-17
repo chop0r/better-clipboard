@@ -207,8 +207,10 @@ internal static class PairedWindowsTests {
           PairedLink active=null;
           var applied=new List<Clip>();
           using(var link=new PairedLink(history,Path.Combine(folder,"paired"),
-              (message,bytes)=>history.StorePaired(message,bytes,active.Online,applied.Add))){
+              (message,bytes)=>history.StorePaired(message,bytes,active.Online,applied.Add),
+              (message,shouldApply)=>history.StorePairedFiles(message,shouldApply,applied.Add))){
             active=link;
+            link.SetSharePolicy(true,false,false);
             Field(history,"paired").SetValue(history,link);
             var serviceType=typeof(PairedLink).GetNestedType("Service",BindingFlags.NonPublic);
             var fake=Activator.CreateInstance(serviceType,Instance,null,new object[]{new Process()},null);
@@ -293,6 +295,122 @@ internal static class PairedWindowsTests {
             var clipboardEvent=Message.Create(IntPtr.Zero,0x031D,IntPtr.Zero,IntPtr.Zero);
             Call(history,"WndProc",clipboardEvent);
             Check(items.Count==2&&Native.GetClipboardSequenceNumber()==sequence,"Own sequence guard did not suppress clipboard echo");
+
+            // --- File transfer, Hub UI, loop guard, fresh-copy guard, and per-device pause tests ---
+            string realFile=Path.Combine(folder,"Документ.txt");
+            File.WriteAllText(realFile,"тест файла");
+            var dropAllowed=new DataObject();
+            dropAllowed.SetData(DataFormats.FileDrop,new[]{realFile});
+            var fileClip=History.FromClipboard(dropAllowed);
+            Check(fileClip!=null&&fileClip.Kind==2&&fileClip.Shareable,"FileDrop did not inherit Shareable=true");
+            var dropBlocked=new DataObject();
+            dropBlocked.SetData(DataFormats.FileDrop,new[]{realFile});
+            dropBlocked.SetData("CanUploadToCloudClipboard",false,new MemoryStream(new byte[4]));
+            var privateFileClip=History.FromClipboard(dropBlocked);
+            Check(privateFileClip!=null&&!privateFileClip.Shareable&&!SharingPayload.CanSendFiles(privateFileClip),
+                "CanUploadToCloudClipboard=0 did not block FileDrop sharing");
+
+            Mode(link,"online");
+            Call(link,"HandleEvent",new SharingEvent{Type="connected",ID="mac",Name="Design Mac",Trusted=true,Connected=true,SupportsFiles=true},null);
+            Call(link,"HandleEvent",new SharingEvent{Type="connected",ID="legacy",Name="Old Win",Trusted=true,Connected=true,SupportsFiles=false},null);
+            Check(link.ShareClipboard&&!link.ShareFiles,"Default toggles must be Clipboard=on, Files=off");
+            Check(!link.Send(fileClip,null),"Files sent while Files checkbox is off");
+
+            link.SetSharePolicy(true,true,false);
+            var policyCmd=packet(next());
+            Check(policyCmd.Type=="policy"&&policyCmd.Clipboard==true&&policyCmd.Files==true,"Policy command not sent");
+            Check(!link.Send(fileClip,"legacy"),"Legacy peer without SupportsFiles accepted file transfer");
+            Check(link.Send(fileClip,null),"Online file broadcast failed when Files=on");
+            var sendFilesCmd=packet(next());
+            Check(sendFilesCmd.Type=="send_files"&&sendFilesCmd.ID==null&&sendFilesCmd.Paths.SequenceEqual(new[]{realFile}),
+                "Broadcast send_files payload mismatch");
+
+            // Loop guard: staged incoming cache paths must never auto-broadcast.
+            string stagedPath=Path.Combine(folder,"paired","file-transfers","ready-123","files","Документ.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(stagedPath));
+            File.WriteAllText(stagedPath,"staged");
+            var stagedClip=new Clip{Kind=2,Payload=Encoding.UTF8.GetBytes(stagedPath),Shareable=true};
+            Check(link.IsStagedTransferPath(stagedClip.Strings)&&!link.Send(stagedClip,null),
+                "Incoming cached file path was allowed to auto-broadcast");
+
+            // Incoming file transfer -> Ready to paste applies in Online mode when no newer local copy happened.
+            int appliedBefore=applied.Count;
+            Call(link,"HandleEvent",new SharingEvent{
+                Type="file_transfer",TransferID="tr-1",Direction="incoming",State="transferring",
+                ID="mac",Name="Design Mac",Title="Документ.txt",ItemCount=1,TransferredBytes=512,TotalBytes=1024,
+                SpeedBytesPerSec=2048,RemainingSeconds=1,CanCancel=true
+            },null);
+            using(var window=new DevicesWindow(link,()=>{})){
+                window.ShowInTaskbar=false;window.Opacity=0;window.Show();
+                Application.DoEvents();
+                Check(packet(next()).Type=="pairing_window","Chooser open missing");
+                var host=(Panel)Field(window,"transfersHost").GetValue(window);
+                Check(host.Controls.Count==1,"Transfer card was not rendered in DevicesWindow");
+                var cancelBtn=host.Controls[0].Controls.OfType<Button>().Single();
+                Check(cancelBtn.Visible&&cancelBtn.Text==Ui.Label("Cancel"),"Cancel button not visible during active transfer");
+                cancelBtn.PerformClick();
+                var cancelCmd=packet(next());
+                Check(cancelCmd.Type=="cancel_transfer"&&cancelCmd.TransferID=="tr-1","Cancel button did not emit cancel_transfer");
+
+                // Test per-device pause toggle from Hub
+                link.SetDevicePaused("mac",true);
+                var pauseCmd=packet(next());
+                Check(pauseCmd.Type=="pause"&&pauseCmd.ID=="mac"&&pauseCmd.Paused,"Pause command not emitted");
+                Check(!link.Destinations().Any(d=>d.ID=="mac")&&link.Destinations().Any(d=>d.ID=="legacy"),
+                    "Paused device remained in active destinations or affected other devices");
+                link.SetDevicePaused("mac",false);
+                var resumeCmd=packet(next());
+                Check(resumeCmd.Type=="pause"&&resumeCmd.ID=="mac"&&!resumeCmd.Paused,"Resume command not emitted");
+                Call(link,"HandleEvent",new SharingEvent{Type="connected",ID="mac",Name="Design Mac",Trusted=true,Connected=true,SupportsFiles=true},null);
+
+                // Complete tr-1 -> applies to clipboard
+                Call(link,"HandleEvent",new SharingEvent{
+                    Type="file_transfer",TransferID="tr-1",Direction="incoming",State="ready",
+                    ID="mac",Name="Design Mac",Title="Документ.txt",ItemCount=1,TransferredBytes=1024,TotalBytes=1024,
+                    Apply=true,Paths=new[]{stagedPath}
+                },null);
+                Check(applied.Count==appliedBefore+1&&applied.Last().Kind==2&&applied.Last().Strings[0]==stagedPath,
+                    "Completed Online file transfer did not apply staged path to clipboard");
+
+                // Now start tr-2, simulate a newer local copy mid-download, and verify clipboard is NOT overwritten!
+                Call(link,"HandleEvent",new SharingEvent{
+                    Type="file_transfer",TransferID="tr-2",Direction="incoming",State="transferring",
+                    ID="mac",Name="Design Mac",Title="Второй.txt",ItemCount=1,TotalBytes=2048,CanCancel=true
+                },null);
+                link.NotifyLocalCopy();
+                Check(packet(next()).Type=="local_copy","local_copy IPC not sent");
+                Call(link,"HandleEvent",new SharingEvent{
+                    Type="file_transfer",TransferID="tr-2",Direction="incoming",State="ready",
+                    ID="mac",Name="Design Mac",Title="Второй.txt",ItemCount=1,TransferredBytes=2048,TotalBytes=2048,
+                    Apply=true,Paths=new[]{stagedPath}
+                },null);
+                Check(applied.Count==appliedBefore+1,"Background file download overwrote a newer local clipboard copy");
+                Check(link.Transfers().First(t=>t.TransferID=="tr-2").ClipboardPreserved,"ClipboardPreserved flag not set");
+
+                // Failed outgoing transfer -> Retry button emits retry_transfer and ReplacesID replaces card in-place!
+                Call(link,"HandleEvent",new SharingEvent{
+                    Type="file_transfer",TransferID="out-1",Direction="outgoing",State="failed",
+                    ID="mac",Name="Design Mac",Title="Архив.zip",ItemCount=1,TotalBytes=4096,CanRetry=true,Text="connection_lost"
+                },null);
+                Application.DoEvents();
+                var retryBtn=host.Controls[0].Controls.OfType<Button>().Single();
+                Check(retryBtn.Visible&&retryBtn.Text==Ui.Label("Retry"),"Retry button not shown on failed outgoing transfer");
+                retryBtn.PerformClick();
+                var retryCmd=packet(next());
+                Check(retryCmd.Type=="retry_transfer"&&retryCmd.TransferID=="out-1","Retry button did not emit retry_transfer");
+                int beforeReplaceCount=link.Transfers().Length;
+                Call(link,"HandleEvent",new SharingEvent{
+                    Type="file_transfer",TransferID="out-2",ReplacesID="out-1",Direction="outgoing",State="sent",
+                    ID="mac",Name="Design Mac",Title="Архив.zip",ItemCount=1,TransferredBytes=4096,TotalBytes=4096,CanRetry=true
+                },null);
+                Check(link.Transfers().Length==beforeReplaceCount&&!link.Transfers().Any(t=>t.TransferID=="out-1")&&
+                    link.Transfers().Any(t=>t.TransferID=="out-2"),"ReplacesID did not replace retried transfer card in-place");
+
+                window.Close();
+                Check(packet(next()).Type=="pairing_window","Chooser close missing");
+            }
+            File.Delete(realFile);
+            Directory.Delete(Path.Combine(folder,"paired"),true);
             Field(history,"paired").SetValue(history,null);
           }
         }

@@ -138,7 +138,7 @@ internal sealed class History : Form {
         var sendTo=new ToolStripMenuItem(Ui.Label("Send to…"));
         rowMenu.Opening+=(sender,e)=>{
             var selected=Selected();
-            sendTo.Visible=paired!=null&&paired.Mode!="offline"&&SharingPayload.CanSend(selected);
+            sendTo.Visible=paired!=null&&paired.Mode!="offline"&&paired.CanSendItem(selected);
             PopulateDestinations(sendTo,selected);
         };
         rowMenu.Items.Add(sendTo);
@@ -200,7 +200,7 @@ internal sealed class History : Form {
         var handle=Handle;
         ReadHistory();
         lanFirewall=new LanFirewall(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"BetterClipboardLink.exe"));
-        paired=new PairedLink(this,Path.Combine(folder,"paired-devices"),ReceivePaired);
+        paired=new PairedLink(this,Path.Combine(folder,"paired-devices"),ReceivePaired,ReceivePairedFiles,ReadClipboardFileDropPaths);
         paired.Changed+=()=>{
             if(paired.Mode=="offline"&&lan!=null&&!lan.IsDisposed)lan.Close();
         };
@@ -236,8 +236,8 @@ internal sealed class History : Form {
     }
     void PopulateDestinations(ToolStripMenuItem menu,Clip item){
         foreach(var old in menu.DropDownItems.Cast<ToolStripItem>().ToArray())old.Dispose();
-        if(paired!=null&&SharingPayload.CanSend(item)){
-            foreach(var device in paired.Destinations()){
+        if(paired!=null&&paired.CanSendItem(item)){
+            foreach(var device in paired.Destinations(item.Kind==2)){
                 var id=device.ID;
                 // Text is a device label, not a mnemonic or a command.
                 menu.DropDownItems.Add(device.Name.Replace("&","&&"),null,(sender,e)=>paired.Send(item,id));
@@ -253,7 +253,7 @@ internal sealed class History : Form {
     }
     void OpenSettings() {
         if(settings!=null && !settings.IsDisposed){settings.Activate();return;}
-        settings=new SettingsWindow(Ui.Label("Better Clipboard Settings"),458,!light);
+        settings=new SettingsWindow(Ui.Label("Better Clipboard Settings"),530,!light);
         settings.Info(Ui.Label("Windows shortcut"),"Win + V");
         settings.Choice(Ui.Label("Alternative shortcut"),SettingsWindow.AlternativeShortcuts("V"),alternative,v=>{
             alternative=v;SettingsWindow.Write("Clipboard","Alternative",v);
@@ -297,6 +297,19 @@ internal sealed class History : Form {
         settings.Choice(Ui.Label("Interface language (restart)"),new[]{"English","Русский"},Ui.Russian?1:0,
             v=>SettingsWindow.Write("Clipboard","UiLanguage",v));
         settings.StartAtLogin("Better Clipboard");
+        bool clipOn=paired!=null?paired.ShareClipboard:SettingsWindow.Read("Clipboard","ShareClipboard",1,1)==1;
+        bool filesOn=paired!=null?paired.ShareFiles:SettingsWindow.Read("Clipboard","ShareFiles",0,1)==1;
+        settings.Toggle(Ui.Label("Clipboard")+" — "+Ui.Label("Sync text and images"),clipOn,v=>{
+            bool f=paired!=null?paired.ShareFiles:SettingsWindow.Read("Clipboard","ShareFiles",0,1)==1;
+            if(paired!=null)paired.SetSharePolicy(v,f);
+            else SettingsWindow.Write("Clipboard","ShareClipboard",v?1:0);
+        });
+        settings.Toggle(Ui.Label("Files")+" — "+Ui.Label("Sync files and folders"),filesOn,v=>{
+            bool c=paired!=null?paired.ShareClipboard:SettingsWindow.Read("Clipboard","ShareClipboard",1,1)==1;
+            if(paired!=null)paired.SetSharePolicy(c,v);
+            else SettingsWindow.Write("Clipboard","ShareFiles",v?1:0);
+        });
+        settings.ActionButton(Ui.Label("Devices…"),OpenDevices);
         settings.ActionButton(Ui.Label("Permissions…"),OpenPermissions);
         settings.Icon=Native.AppIcon;
         settings.Show();
@@ -581,7 +594,13 @@ internal sealed class History : Form {
         bool shareable=!ExplicitlyDisabled(data,"CanUploadToCloudClipboard");
         if(ExplicitlyDisabled(data,"CanIncludeInClipboardHistory"))return null;
         var paths=data.GetData(DataFormats.FileDrop) as string[];
-        if(paths!=null && paths.Length>0) return Pack(2,String.Join("\0",paths));
+        if(paths!=null && paths.Length>0){
+            var validPaths=paths.Where(p=>!String.IsNullOrWhiteSpace(p)).ToArray();
+            if(validPaths.Length==0)return null;
+            var filesItem=Pack(2,String.Join("\0",validPaths));
+            filesItem.Shareable=shareable;
+            return filesItem;
+        }
         using(var bmp=ClipImage.Read(data)) {
             if(bmp!=null) return new Clip{Kind=1,Payload=ClipImage.Encode(bmp),Shareable=shareable};
         }
@@ -601,17 +620,47 @@ internal sealed class History : Form {
     static Clip Pack(byte kind,string value) {
         return new Clip{Kind=kind,Payload=System.Text.Encoding.UTF8.GetBytes(value)};
     }
+    static string[] ReadClipboardFileDropPaths(){
+        try{
+            var data=Clipboard.GetDataObject();
+            return data==null?null:data.GetData(DataFormats.FileDrop) as string[];
+        }catch(Exception){return null;}
+    }
+    bool IsIncomingStagedClip(Clip item){
+        return item!=null&&item.Kind==2&&paired!=null&&paired.IsStagedTransferPath(item.Strings);
+    }
     void CaptureClipboard(bool notify=true) {
         var item=FromClipboard(Clipboard.GetDataObject());
         if(item==null)return;
         StoreClip(item,notify);
-        if(paired!=null&&paired.Online)paired.Send(item,null);
+        if(paired!=null){
+            paired.ProtectClipboardPaths(item.Kind==2?item.Strings:null);
+            bool sent=paired.Online&&!IsIncomingStagedClip(item)&&paired.Send(item,null);
+            if(!sent)paired.NotifyLocalCopy();
+            else paired.BumpLocalCopyGeneration();
+        }
     }
     void ReceiveLan(string kind,byte[] bytes){
         StoreIncoming(kind,bytes,null);
     }
     void ReceivePaired(SharingEvent item,byte[] bytes){
         StorePaired(item,bytes,paired.Online,WriteSystemClipboard);
+    }
+    void ReceivePairedFiles(SharingEvent item,bool shouldApply){
+        StorePairedFiles(item,shouldApply,WriteSystemClipboard);
+    }
+    internal void StorePairedFiles(SharingEvent item,bool shouldApply,Action<Clip> applyClipboard){
+        if(item==null||item.Paths==null||item.Paths.Length==0)return;
+        var cleanPaths=item.Paths.Where(p=>!String.IsNullOrWhiteSpace(p)).ToArray();
+        if(cleanPaths.Length==0)return;
+        var clip=new Clip{
+            Kind=2,
+            Payload=System.Text.Encoding.UTF8.GetBytes(String.Join("\0",cleanPaths)),
+            SourceDevice=SharingPayload.DeviceName(item.Name),
+            Shareable=true,
+        };
+        StoreClip(clip,false);
+        if(shouldApply&&applyClipboard!=null)applyClipboard(clip);
     }
     internal void StorePaired(SharingEvent item,byte[] bytes,bool online,Action<Clip> applyClipboard){
         var clip=StoreIncoming(item.Kind,bytes,SharingPayload.DeviceName(item.Name));
@@ -711,6 +760,7 @@ internal sealed class History : Form {
             paths.AddRange(item.Strings);Clipboard.SetFileDropList(paths);
         }else Clipboard.SetText(item.Strings[0]);
         ownSequence=Native.GetClipboardSequenceNumber();
+        if(paired!=null)paired.ProtectClipboardPaths(item.Kind==2?item.Strings:null);
     }
     void Paste(Clip item) {
         if(item==null)return;

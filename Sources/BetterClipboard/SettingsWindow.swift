@@ -46,6 +46,8 @@ final class SettingsController: NSWindowController {
     var onSharing: (() -> Void)?
     var onPermissions: (() -> Void)?
     private var sharingMode = NSSegmentedControl()
+    private var shareClipboardBox = NSButton()
+    private var shareFilesBox = NSButton()
     private let limits = [50, 100, 200, 500, 1000]
     private var limit = NSPopUpButton()
     private var languages = NSPopUpButton()
@@ -54,7 +56,7 @@ final class SettingsController: NSWindowController {
     private var position = NSPopUpButton()
 
     init() {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 490),
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 540),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         super.init(window: w)
@@ -104,6 +106,13 @@ final class SettingsController: NSWindowController {
 
         sharingMode = NSSegmentedControl(labels: ["Офлайн", "Принудительно", "Онлайн"], trackingMode: .selectOne, target: self, action: #selector(sharingModeChanged))
         sharingMode.selectedSegment = ["offline", "manual", "online"].firstIndex(of: Settings.shared.sharingMode) ?? 0
+        shareClipboardBox = NSButton(checkboxWithTitle: "Буфер (текст и картинки)", target: self, action: #selector(shareClipboardChanged(_:)))
+        shareClipboardBox.state = Settings.shared.shareClipboard ? .on : .off
+        shareFilesBox = NSButton(checkboxWithTitle: "Файлы (файлы и папки)", target: self, action: #selector(shareFilesChanged(_:)))
+        shareFilesBox.state = Settings.shared.shareFiles ? .on : .off
+        let shareToggles = NSStackView(views: [shareClipboardBox, shareFilesBox])
+        shareToggles.orientation = .horizontal
+        shareToggles.spacing = 16
         let devices = NSButton(title: "Связанные устройства…", target: self, action: #selector(showSharing))
 
         let grid = NSGridView(views: [
@@ -116,6 +125,7 @@ final class SettingsController: NSWindowController {
             [NSTextField(labelWithString: tr("set.sound")), sounds],
             [NSGridCell.emptyContentView, login],
             [NSTextField(labelWithString: "Общий буфер"), sharingMode],
+            [NSGridCell.emptyContentView, shareToggles],
             [NSGridCell.emptyContentView, devices],
             [NSGridCell.emptyContentView, NSButton(title: "Разрешения…", target: self, action: #selector(showPermissions))],
         ])
@@ -133,6 +143,8 @@ final class SettingsController: NSWindowController {
     }
 
     @objc private func sharingModeChanged() { Settings.shared.sharingMode = ["offline", "manual", "online"][max(0, sharingMode.selectedSegment)] }
+    @objc private func shareClipboardChanged(_ sender: NSButton) { Settings.shared.shareClipboard = sender.state == .on }
+    @objc private func shareFilesChanged(_ sender: NSButton) { Settings.shared.shareFiles = sender.state == .on }
     @objc private func showSharing() { onSharing?() }
     @objc private func showPermissions() { onPermissions?() }
 

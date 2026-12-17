@@ -131,18 +131,29 @@ func discoveryInterfaces() ([]net.Interface, []string, error) {
 // Restart advertising/browsing when interfaces or DHCP addresses change. All
 // state is scoped to ctx; Offline cancels it rather than leaving a background
 // listener/discovery registration behind.
-func discoverDevices(ctx context.Context, id, name string, port int, found func(nearbyDevice), failure func(error)) {
+func discoverDevices(ctx context.Context, id, name string, port int, rebrowse <-chan struct{}, found func(nearbyDevice), failure func(error)) {
 	if raw, err := hex.DecodeString(id); err != nil || len(raw) != 32 || port < 1 || port > 65535 {
 		failure(errors.New("invalid discovery identity or port"))
 		return
 	}
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
+	browseTicker := time.NewTicker(20 * time.Second)
+	defer browseTicker.Stop()
 	var signature string
+	var currentIfaces []net.Interface
 	var server *zeroconf.Server
 	var stop context.CancelFunc
+	var stopBrowse context.CancelFunc
 	retry := make(chan struct{}, 1)
+	resetBrowse := func() {
+		if stopBrowse != nil {
+			stopBrowse()
+			stopBrowse = nil
+		}
+	}
 	reset := func() {
+		resetBrowse()
 		if stop != nil {
 			stop()
 			stop = nil
@@ -152,19 +163,51 @@ func discoverDevices(ctx context.Context, id, name string, port int, found func(
 			server = nil
 		}
 		signature = ""
+		currentIfaces = nil
 	}
-	defer func() {
-		if stop != nil {
-			stop()
+	defer reset()
+
+	startBrowse := func(parent context.Context, interfaces []net.Interface) {
+		if parent == nil || len(interfaces) == 0 {
+			return
 		}
-		if server != nil {
-			server.Shutdown()
-		}
-	}()
+		resetBrowse()
+		bctx, bcancel := context.WithCancel(parent)
+		stopBrowse = bcancel
+		// zeroconf.Browse closes its entries channel on exit, so each browse pass owns a fresh channel.
+		entries := make(chan *zeroconf.ServiceEntry, 32)
+		go func() {
+			for {
+				select {
+				case entry, ok := <-entries:
+					if !ok {
+						return
+					}
+					if device, ok := parseDiscoveredDevice(entry, id); ok {
+						found(device)
+					}
+				case <-bctx.Done():
+					return
+				}
+			}
+		}()
+		go func() {
+			if err := zeroconf.Browse(bctx, discoveryService, "local.", entries, zeroconf.SelectIfaces(interfaces), zeroconf.SelectIPTraffic(zeroconf.IPv4)); err != nil && bctx.Err() == nil {
+				failure(err)
+				select {
+				case retry <- struct{}{}:
+				case <-bctx.Done():
+				}
+			}
+		}()
+	}
+
+	var runCtx context.Context
 	refresh := func() {
 		interfaces, ips, err := discoveryInterfaces()
 		if err != nil {
 			reset()
+			runCtx = nil
 			failure(err)
 			return
 		}
@@ -177,39 +220,18 @@ func discoverDevices(ctx context.Context, id, name string, port int, found func(
 		}
 		reset()
 		run, cancel := context.WithCancel(ctx)
+		runCtx = run
 		stop = cancel
 		server, err = zeroconf.RegisterProxy("bc-"+id[:32], discoveryService, "local.", port, "bc-"+id[:32]+".local.", ips, []string{"v=2", "id=" + id, "name=" + safeDeviceName(name)}, interfaces, zeroconf.TTL(30))
 		if err != nil {
 			cancel()
+			runCtx = nil
 			failure(err)
 			return
 		}
 		signature = next
-		entries := make(chan *zeroconf.ServiceEntry, 32)
-		go func() {
-			for {
-				select {
-				case entry, ok := <-entries:
-					if !ok {
-						return
-					}
-					if device, ok := parseDiscoveredDevice(entry, id); ok {
-						found(device)
-					}
-				case <-run.Done():
-					return
-				}
-			}
-		}()
-		go func() {
-			if err := zeroconf.Browse(run, discoveryService, "local.", entries, zeroconf.SelectIfaces(interfaces), zeroconf.SelectIPTraffic(zeroconf.IPv4)); err != nil && run.Err() == nil {
-				failure(err)
-				select {
-				case retry <- struct{}{}:
-				case <-run.Done():
-				}
-			}
-		}()
+		currentIfaces = interfaces
+		startBrowse(run, interfaces)
 	}
 	refresh()
 	for {
@@ -218,8 +240,17 @@ func discoverDevices(ctx context.Context, id, name string, port int, found func(
 			return
 		case <-ticker.C:
 			refresh()
+		case <-browseTicker.C:
+			if runCtx != nil && len(currentIfaces) > 0 {
+				startBrowse(runCtx, currentIfaces)
+			}
+		case <-rebrowse:
+			if runCtx != nil && len(currentIfaces) > 0 {
+				startBrowse(runCtx, currentIfaces)
+			}
 		case <-retry:
 			reset()
+			runCtx = nil
 		}
 	}
 }
