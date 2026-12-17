@@ -1,6 +1,6 @@
 # Better Clipboard
 
-Free, open-source clipboard history for **macOS and Windows**, with an optional shared clipboard over your local network. **0.4.0-beta.3** adds trusted devices, text/PNG exchange and native installers.
+Free, open-source clipboard history for **macOS and Windows**, with an optional shared clipboard and file/folder transfer over your local network. **0.5.0-beta.1** adds LAN file & folder transfers, independent Clipboard/Files toggles and per-device pause.
 
 **English** | [Русский](#русская-версия) | [Pairing guide / Сопряжение](docs/PAIRING.md)
 
@@ -10,12 +10,16 @@ Bottom position (a strip of cards):
 
 ![Bottom strip](docs/screenshots/strip.png)
 
-## New in 0.4 beta
+## New in 0.5 beta
 
+- **LAN file and folder transfer (`files-v1`)**: copy files or nested folders in Finder (`⌘C`) or Explorer (`Ctrl+C`) and paste them natively (`Ctrl+V` / `⌘V`) on another paired device over mutual TLS 1.3. Supports empty directories, Cyrillic paths, streaming progress cards with speed/ETA, **Cancel** and **Retry**, and `SHA-256` verification without blocking text/PNG sync.
+- **Independent toggles**: **Clipboard** (text/PNG, on by default) and **Files** (files/folders, off by default) can be toggled independently in Devices and Settings.
+- **Per-device pause**: pause or resume exchange with an individual paired device (`⏸` / `▶`); pause state persists across restarts.
+- **Clipboard & cache protection**: newer local copies are never overwritten by background file downloads, active clipboard files are protected from eviction, and `partial-*` staging directories are cleaned up automatically.
 - Pair nearby devices once: compare the code and confirm on **both** screens. Saved public-key trust lets them reconnect when addresses change; no cloud account is required.
-- **Offline** closes networking. **Manual** sends a selected history item with right-click → Send to… → device. **Online** automatically shares newly copied text and PNG with connected trusted devices.
+- **Offline** closes networking. **Manual** sends a selected history item with right-click → Send to… → device. **Online** automatically shares newly copied items according to your Clipboard/Files toggles.
 - Filter received history by device name, together with search and pinned items. A first-launch wizard guides the required permissions.
-- Text and PNG only for network exchange; local file history remains local. Devices need a reachable local network and suitable firewall permissions; VPN networks may restrict discovery or connections.
+- Devices need a reachable local network and suitable firewall permissions; VPN networks may restrict discovery or connections.
 
 ### Current interface and pairing
 
@@ -49,7 +53,7 @@ Windows0.4.0-beta.3 captures Win for quick-paste only while history has focus; r
 
 Optional: both installers can also install Better Screenshot. Leave the checkbox off if you already have the editor.
 
-1. Download **Better-Clipboard-0.4.0-beta.3-macOS.dmg** or **Better-Clipboard-0.4.0-beta.3-Windows-Setup.exe** from [the beta release](https://github.com/chop0r/better-clipboard/releases/tag/v0.4.0-beta.3).
+1. Download **Better-Clipboard-0.5.0-beta.1-macOS.dmg** or **Better-Clipboard-0.5.0-beta.1-Windows-Setup.exe** from [the beta release](https://github.com/chop0r/better-clipboard/releases/tag/v0.5.0-beta.1).
 2. **macOS15+ (Apple Silicon / Intel):** open the DMG and **Install Better Clipboard.app**. It uses the standard macOS package installer with administrator approval. Better Screenshot is optional (unchecked). After success, choose **Launch Better Clipboard** and click **Finish**, or leave it off.
 3. **Windows11:** run Setup.exe. It installs per user, creates a Start menu entry and supports removal through Installed apps. The installer offers Install Better Screenshot as an optional unchecked task. The final page offers Launch Better Clipboard; silent installation does not launch it. Follow the LAN permission wizard if sharing is needed; local history works without network access.
 
@@ -71,7 +75,7 @@ macOS: Swift 5.9+ (Command Line Tools) and Go1.26+. Windows: see [Windows build 
 
 ```bash
 ./build.sh              # builds "Better Clipboard.app"
-./package.sh 0.4.0-beta.3      # universal .dmg installer in dist/
+./package.sh 0.5.0-beta.1      # universal .dmg installer in dist/
 ```
 
 ## Links
@@ -106,9 +110,14 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 
 ![Лента снизу](docs/screenshots/strip.png)
 
-История буфера обмена для **macOS и Windows**. В **0.4.0-beta.3** добавлены связывание устройств, общий буфер текста/PNG по локальной сети и полноценные установщики. Бесплатно и с открытым кодом.
+История буфера обмена для **macOS и Windows**. В **0.5.0-beta.1** добавлены передача файлов и папок по локальной сети, независимые галочки «Буфер» и «Файлы», а также пауза отдельных устройств. Бесплатно и с открытым кодом.
 
-Свяжите устройства один раз: сравните код и подтвердите **на обоих экранах**. «Офлайн» отключает сеть; «Принудительно» — отправка выбранной записи через ПКМ → «Отправить на…»; «Онлайн» — автоматический обмен новым текстом и PNG. Полученное можно отфильтровать по имени устройства. Передача файлов и папок по сети пока не поддерживается. Новые экраны показаны выше с демонстрационной историей.
+Свяжите устройства один раз: сравните код и подтвердите **на обоих экранах**. «Офлайн» отключает сеть; «Принудительно» — отправка выбранной записи через ПКМ → «Отправить на…»; «Онлайн» — автоматический обмен новыми копиями.
+- **Передача файлов и папок (`files-v1`)**: копируйте файлы, несколько элементов и вложенные/пустые папки в Finder (`⌘C`) или Проводнике (`Ctrl+C`) и вставляйте штатно (`Ctrl+V` / `⌘V`) на другом устройстве. Потоковая передача чанками с проверкой `SHA-256` не блокирует обмен текстом и скриншотами; в окне устройств отображаются прогресс, скорость, оставшееся время, кнопки **«Отмена»** и **«Повторить»**.
+- **Независимые настройки**: **«Буфер»** (текст/PNG, вкл. по умолчанию) и **«Файлы»** (выкл. по умолчанию) переключаются раздельно.
+- **Пауза отдельных устройств**: кнопка `⏸` / `▶` приостанавливает обмен только с выбранным устройством (сохраняется после перезапуска).
+- **Защита буфера и кэша**: более свежий локальный буфер не перезаписывается фоновой загрузкой; файлы в активном буфере защищены от автоочистки кэша (`8 ГиБ`, `24 ч`), а временные `partial-*` удаляются при отмене, обрыве или старте.
+- Полученное в истории можно отфильтровать по имени устройства. Новые экраны показаны выше с демонстрационной историей.
 
 ## Сопряжение и общий буфер
 
@@ -134,7 +143,7 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 
 В обоих установщиках есть необязательная галочка **«Установить Better Screenshot»**, по умолчанию выключена. На Mac она в окне установщика.
 
-1. Скачайте **macOS.dmg** или **Windows-Setup.exe** из [общего beta-релиза](https://github.com/chop0r/better-clipboard/releases/tag/v0.4.0-beta.3).
+1. Скачайте **macOS.dmg** или **Windows-Setup.exe** из [общего beta-релиза](https://github.com/chop0r/better-clipboard/releases/tag/v0.5.0-beta.1).
 2. На Mac откройте DMG и **Install Better Clipboard.app**. Мастер установит приложение в «Программы» после системного подтверждения администратора. После успеха можно выбрать «Запустить Better Clipboard» и нажать «Готово». Нужна macOS15+; Apple Silicon и Intel. При первом запуске мастер поможет с разрешениями.
 3. На Windows11 запустите Setup.exe. Приложение устанавливается для текущего пользователя, появляется в меню «Пуск» и удаляется через «Установленные приложения». Для обмена разрешите локальную сеть в мастере; без неё локальная история работает.
 
@@ -156,7 +165,7 @@ Beta-установщики пока без сертификатов Apple/Micro
 
 ```bash
 ./build.sh              # собирает "Better Clipboard.app"
-./package.sh 0.4.0-beta.3      # универсальный .dmg в dist/
+./package.sh 0.5.0-beta.1      # универсальный .dmg в dist/
 ```
 
 ## Ссылки
