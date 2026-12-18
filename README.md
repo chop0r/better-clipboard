@@ -88,7 +88,7 @@ The app is free. If it is useful to you and you want to say thanks: [DonationAle
 
 ## Made with AI
 
-This project was created with the help of an AI assistant (Claude by Anthropic) under the author's direction. As with any software, read the code and test it before relying on it.
+This project was developed under the author's direction with the assistance of ChatGPT (OpenAI) and Claude (Anthropic). As with any software, read the code and test it before relying on it.
 
 ## License
 
@@ -175,7 +175,7 @@ Beta-установщики пока без сертификатов Apple/Micro
 
 ## Создано с помощью ИИ
 
-Проект создан с помощью ИИ-ассистента (Claude от Anthropic) под руководством автора. Как и любое ПО, перед использованием прочитайте код и протестируйте.
+Проект разработан под руководством автора при участии ChatGPT (OpenAI) и Claude (Anthropic). Как и любое ПО, перед использованием прочитайте код и протестируйте.
 
 ## Лицензия
 
