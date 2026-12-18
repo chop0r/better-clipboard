@@ -4,6 +4,8 @@ Free, open-source clipboard history for **macOS and Windows**, with an optional 
 
 **English** | [Русский](#русская-версия) | [Pairing guide / Сопряжение](docs/PAIRING.md)
 
+> **Important: intended use and privacy.** Better Clipboard is designed for convenient personal and home use, not for handling sensitive or confidential information. The app records clipboard history and, in Online mode, automatically shares new text and PNG images with connected trusted devices. Do not copy passwords, private keys, access tokens, financial or other confidential data while recording or automatic sharing is enabled. Password-manager filtering is not a guarantee of protection. The software is provided as is, without warranties; to the extent permitted by applicable law, the author is not liable for the loss, unauthorized disclosure or leakage of confidential data resulting from its use. See the [MIT License](LICENSE).
+
 ![Clipboard history](docs/screenshots/panel.png)
 
 Bottom position (a strip of cards):
@@ -107,6 +109,8 @@ This project was created with the help of an AI assistant (Claude by Anthropic) 
 ![Лента снизу](docs/screenshots/strip.png)
 
 История буфера обмена для **macOS и Windows**. В **0.4.0-beta.3** добавлены связывание устройств, общий буфер текста/PNG по локальной сети и полноценные установщики. Бесплатно и с открытым кодом.
+
+> **Важно: назначение и конфиденциальность.** Better Clipboard создан для удобного личного и домашнего использования и не предназначен для работы с чувствительной или конфиденциальной информацией. Приложение сохраняет историю буфера обмена, а в режиме «Онлайн» автоматически передаёт новый текст и PNG-изображения подключённым доверенным устройствам. Не копируйте пароли, закрытые ключи, токены доступа, финансовые и другие конфиденциальные данные при включённой записи истории или автоматическом обмене. Фильтрация данных менеджеров паролей не гарантирует защиту. Программа предоставляется «как есть», без гарантий; в пределах, допускаемых применимым законодательством, автор не несёт ответственности за потерю, несанкционированное раскрытие или утечку конфиденциальных данных в результате её использования. См. [лицензию MIT](LICENSE).
 
 Свяжите устройства один раз: сравните код и подтвердите **на обоих экранах**. «Офлайн» отключает сеть; «Принудительно» — отправка выбранной записи через ПКМ → «Отправить на…»; «Онлайн» — автоматический обмен новым текстом и PNG. Полученное можно отфильтровать по имени устройства. Передача файлов и папок по сети пока не поддерживается. Новые экраны показаны выше с демонстрационной историей.
 
